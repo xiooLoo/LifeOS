@@ -42,3 +42,12 @@ Thumbs.db
 *.swp
 *.swo
 *.bak
+
+# macOS network filesystem metadata
+.DS_Store
+._*
+.AppleDouble/
+.LSOverride
+
+# Temporary NFS health checks
+.lifeos-nfs-check.*
