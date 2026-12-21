@@ -1,0 +1,24 @@
+{
+  "name": "lifeos-root",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=26.13.0 <27",
+    "pnpm": ">=12.30.1 <13"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @lifeos/web dev",
+    "dev:api": "pnpm --filter @lifeos/api start:dev",
+    "dev:worker": "pnpm --filter @lifeos/worker dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format:check": "prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "catalog:",
+    "typescript": "catalog:"
+  }
+}

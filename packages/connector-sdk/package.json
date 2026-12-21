@@ -1,0 +1,14 @@
+{
+  "name": "@lifeos/connector-sdk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Read-only connector contract for existing systems.",
+  "exports": {
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@lifeos/contracts": "workspace:*"
+  }
+}

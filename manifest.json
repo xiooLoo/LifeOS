@@ -1,0 +1,410 @@
+{
+  "product": "知生 · LifeOS",
+  "project": "LifeOS_App",
+  "version": "0.1.0-skeleton",
+  "created_at": "2026-12-21",
+  "canonical_source_location": "nfs://极空间.local/极空间-个人/sata12-15193404196/A-创意&软件系统/LifeOS系统/LifeOS_App",
+  "status": "skeleton-only; dependencies-not-installed; not-built; not-deployed",
+  "files": [
+    {
+      "path": ".editorconfig",
+      "size_bytes": 220,
+      "sha256": "f3b037b140074f4fd0d256e2e21173de06251d1020839fd5ad655d050ca01610"
+    },
+    {
+      "path": ".env.example",
+      "size_bytes": 370,
+      "sha256": "9759601a65cc4b4557ceb83e136c5d60144e3a514a5e4782b446e1b95998cda5"
+    },
+    {
+      "path": ".gitattributes",
+      "size_bytes": 112,
+      "sha256": "1874b3469240de8a3afdf41fe8ed5076a1fea40cfd9a82c21529e271cb764e27"
+    },
+    {
+      "path": ".gitignore",
+      "size_bytes": 395,
+      "sha256": "4aa944fefd8868dd8891808678bffe4aff791d6b79d99f3627af176d12c17a87"
+    },
+    {
+      "path": ".lifeos-project-root",
+      "size_bytes": 21,
+      "sha256": "2efc63f534c77fc6aa5900683ebecdf759bbb86fb7649fdc62ce13145286b790"
+    },
+    {
+      "path": ".npmrc",
+      "size_bytes": 96,
+      "sha256": "0a9030458dc85d68151557ab2d0dbcc2a1d519799a26032f7a0b7e0c8a003be6"
+    },
+    {
+      "path": ".nvmrc",
+      "size_bytes": 8,
+      "sha256": "6e775beae185bb3f5837d2f6d3fbe910e6f60e18fa507e661e312e84d707a92f"
+    },
+    {
+      "path": ".vscode/extensions.json",
+      "size_bytes": 107,
+      "sha256": "5c57505345bbbfda54e12dfe4f2f6a16594559328bf3c31f86d001035f1d2d48"
+    },
+    {
+      "path": "AGENTS.md",
+      "size_bytes": 3220,
+      "sha256": "15e3f856125f6d3fb92a4bd69a5cfefb942cb01e1cd44053044a9b5435d0d710"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 3154,
+      "sha256": "3853458e622131308d11a77ce2a7a8d02dad1422be24a3c0b81904fa8838cb93"
+    },
+    {
+      "path": "apps/api/nest-cli.json",
+      "size_bytes": 194,
+      "sha256": "b3b737daa7cd9620527f9bfbe1aa7f4ebf2b0b7e2db773304e5e7670f7f2b076"
+    },
+    {
+      "path": "apps/api/package.json",
+      "size_bytes": 562,
+      "sha256": "4c93690b9e9d65b75e5aad3ba31e305e8d8b8e1740572cd4608f9011a928db06"
+    },
+    {
+      "path": "apps/api/src/app.module.ts",
+      "size_bytes": 166,
+      "sha256": "247bca4da14c6ca8a08ed6e48bb91df63ec577ca9abc2192efe009c11e9fe2de"
+    },
+    {
+      "path": "apps/api/src/health/health.controller.ts",
+      "size_bytes": 515,
+      "sha256": "79573ec1868fb0af0d224ba9acc9d2cb0ae6e6fbe44206ae699d48a71f3190be"
+    },
+    {
+      "path": "apps/api/src/health/health.module.ts",
+      "size_bytes": 178,
+      "sha256": "fe8773d199e764f6e5235afbe03b4f28a8bd930e10a21b855a0753acf33f9608"
+    },
+    {
+      "path": "apps/api/src/main.ts",
+      "size_bytes": 570,
+      "sha256": "237e8695cf539c144e327e5397acbac7aaa69a23a18180b9bbe9e6fd433f2663"
+    },
+    {
+      "path": "apps/api/tsconfig.json",
+      "size_bytes": 397,
+      "sha256": "8c1d771c60a844f5e4a09717bd4c5a5015db863820a57e017569043bd448ad63"
+    },
+    {
+      "path": "apps/web/index.html",
+      "size_bytes": 454,
+      "sha256": "b2ac91d56d93a46973a8c2a505a4e7fa678316e9d2e71e922cbc22667e6856a9"
+    },
+    {
+      "path": "apps/web/package.json",
+      "size_bytes": 481,
+      "sha256": "5fba69630d8d5c70ccc8af0b36a6b967a2019282e3de73b3493d590de742118c"
+    },
+    {
+      "path": "apps/web/src/App.vue",
+      "size_bytes": 667,
+      "sha256": "20c76f0cf888f41729d5085b3c5dc656261818a31a8cfa89d86fb51991e54e3f"
+    },
+    {
+      "path": "apps/web/src/main.ts",
+      "size_bytes": 254,
+      "sha256": "b556ad4a56edb63984f9473b251b7210a7a637fa4b9cf605878d4eeda2c8d631"
+    },
+    {
+      "path": "apps/web/src/router/index.ts",
+      "size_bytes": 274,
+      "sha256": "112128cd965ac0e1ac692115b6be77c1f70216031968442f141432a4ce950038"
+    },
+    {
+      "path": "apps/web/src/styles/tokens.css",
+      "size_bytes": 4156,
+      "sha256": "4caa66a90ccea954dea9c3839ac91144e7b43bcf10abd7294ed422c78e7877d1"
+    },
+    {
+      "path": "apps/web/src/views/HomeView.vue",
+      "size_bytes": 1720,
+      "sha256": "f4d528c1fd44edfed6a9fa200059f31ec1fcfb0b4ab9e9224e2a7d382628c0d7"
+    },
+    {
+      "path": "apps/web/tsconfig.json",
+      "size_bytes": 354,
+      "sha256": "94e4b574c8049526665769cc0f369bab0ef316ced4ec6599f8544c57a3e52eb9"
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "size_bytes": 331,
+      "sha256": "0fb474582d27eb7662670d546468eda4a47ef55d095a976a481114217d509531"
+    },
+    {
+      "path": "apps/worker/package.json",
+      "size_bytes": 360,
+      "sha256": "d907fba66fbf572823a78e4aa4d43ab12a19986f5db12d5bcdcb54dafbced715"
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "size_bytes": 422,
+      "sha256": "7c0beb347d48122e5a8a7ff231ed14372a09370a4400a7b6ff91ddb9e45ad8d5"
+    },
+    {
+      "path": "apps/worker/tsconfig.json",
+      "size_bytes": 278,
+      "sha256": "9e49558824c27fb12c82a269ad7559b1d598178a7a77fc48678294142cedb810"
+    },
+    {
+      "path": "docs/blueprint/AGENTS.md",
+      "size_bytes": 3522,
+      "sha256": "b1b167a24e6020a52a5b71eba9a43967f65a2522924f820eb3a3e59b401e9549"
+    },
+    {
+      "path": "docs/blueprint/README.md",
+      "size_bytes": 4983,
+      "sha256": "380baeb5a573f9c46677d57f078995934143f3a9d85e9e0c8cb8accf834bafa5"
+    },
+    {
+      "path": "docs/blueprint/decisions/CHANGE_CONTROL.md",
+      "size_bytes": 867,
+      "sha256": "6031f2c312c19ff79365c403cde5c7181846e68d862dc2fc52878aa401ef596b"
+    },
+    {
+      "path": "docs/blueprint/diagrams/architecture.mmd",
+      "size_bytes": 625,
+      "sha256": "aaac6a9abda861d29620caddb22da29cd10a0c60b2f5514352dde5b3369a4196"
+    },
+    {
+      "path": "docs/blueprint/diagrams/erd-core.mmd",
+      "size_bytes": 917,
+      "sha256": "25555d9a0dbc49746f706f5addc9fdb0fb9fa94bb8e51190fdca762a6e4b2bca"
+    },
+    {
+      "path": "docs/blueprint/docs/01-product-spec.md",
+      "size_bytes": 7112,
+      "sha256": "0123088e5295a25b3358590a43c454ab97cbe266fa0398fab461fe98e72ff629"
+    },
+    {
+      "path": "docs/blueprint/docs/02-architecture.md",
+      "size_bytes": 7342,
+      "sha256": "a76dd200fe334e652c6196ff0e09d2c244c47318d96430c443d5722a4c48ee1e"
+    },
+    {
+      "path": "docs/blueprint/docs/03-data-model.md",
+      "size_bytes": 10785,
+      "sha256": "8189222b8e20a54f18b099de2618dafbfdbbd4bf04979afe7af6b2b3ef94e017"
+    },
+    {
+      "path": "docs/blueprint/docs/04-api-contract.md",
+      "size_bytes": 6901,
+      "sha256": "8c7019d78236599edaf03b3943587cd76e40ec812edcbac7653e8ef9bb4346ec"
+    },
+    {
+      "path": "docs/blueprint/docs/05-security-privacy.md",
+      "size_bytes": 5771,
+      "sha256": "454df2c8ffa7bad8a50b8a581adec1af044a0aa303b7063ea238b8e25a60a8a6"
+    },
+    {
+      "path": "docs/blueprint/docs/06-backup-portability.md",
+      "size_bytes": 4261,
+      "sha256": "f2ac2c08ff1ccca5cc2fc24d0686ba82a0f70d06e2df801317506cc19a1451aa"
+    },
+    {
+      "path": "docs/blueprint/docs/07-ui-design.md",
+      "size_bytes": 4605,
+      "sha256": "45155b076038ea704f134caa1d3a7ce567a1a025277962d9492b9c2bd580ba01"
+    },
+    {
+      "path": "docs/blueprint/docs/08-lifelink-integration.md",
+      "size_bytes": 3340,
+      "sha256": "c59167608fc013f17447992127e2e3770b2ea786093c1056504448d9c1761483"
+    },
+    {
+      "path": "docs/blueprint/docs/09-development-standard.md",
+      "size_bytes": 4094,
+      "sha256": "d610b761ad171e7d6a220e2d69b9fbe2ac3a637b4b169b1e62824fde25a801e0"
+    },
+    {
+      "path": "docs/blueprint/docs/10-implementation-plan.md",
+      "size_bytes": 7342,
+      "sha256": "7d85f86264846745186f65bd97314c3dff18f1a8caf923f174144b0fbfe0bf81"
+    },
+    {
+      "path": "docs/blueprint/docs/11-adr-register.md",
+      "size_bytes": 3252,
+      "sha256": "d155b18fafb01dd4b01de15debb107022853e200f5a13d23e8b6147c7ef57c47"
+    },
+    {
+      "path": "docs/blueprint/manifest.json",
+      "size_bytes": 2875,
+      "sha256": "6e66bd295aedd20ea5745bc93becf40c34fd57452eb7f245cb9d5b15ae0e56e0"
+    },
+    {
+      "path": "docs/blueprint/openapi/openapi-v1.yaml",
+      "size_bytes": 5835,
+      "sha256": "76cc044d3e88b647f2ff5be1cc3264450ba5241688e7f9e71bbd8535fcca17a2"
+    },
+    {
+      "path": "docs/engineering/DEPENDENCY_BASELINE.md",
+      "size_bytes": 2398,
+      "sha256": "a76660326570f77599100b6cc55f7cee5e1b391363ec6d1179a29f6ddceb8b03"
+    },
+    {
+      "path": "docs/engineering/LOCAL_DEV_ON_NFS.md",
+      "size_bytes": 1719,
+      "sha256": "263974a7c09345787ebbd6a282ca890c8c85dc332bae7819a01d4dc94d85874a"
+    },
+    {
+      "path": "docs/engineering/PHASE4_TASKS.md",
+      "size_bytes": 725,
+      "sha256": "792f929e563477a521a7d04cf0785386c76cece2ec4ba1f532d37057a39b650e"
+    },
+    {
+      "path": "infrastructure/backup/README.md",
+      "size_bytes": 291,
+      "sha256": "148c46e5586f85ccbd7c9e24b937639d049c7096a3a3c1085a34fb32b0a5678d"
+    },
+    {
+      "path": "infrastructure/compose/README.md",
+      "size_bytes": 456,
+      "sha256": "53eeaa0a4adee4ea0badbc4126751a94c6a97aaa3ca7cb8c6095263165ee2827"
+    },
+    {
+      "path": "infrastructure/recovery/README.md",
+      "size_bytes": 280,
+      "sha256": "3caddd12e24afc2643253c9903ffc8d0a570addc99236d4b4c367386e3da3420"
+    },
+    {
+      "path": "manifest.json",
+      "size_bytes": 13064,
+      "sha256": "8d33c4f0e73bf7cf52f0aa7c9c0f0eb7bea3b655805c7d37abd03800a2634d08"
+    },
+    {
+      "path": "package.json",
+      "size_bytes": 606,
+      "sha256": "66f0a0735a2ebe515830e83cefaad65c35827b1f4d2ef2643cc93c9f902a5383"
+    },
+    {
+      "path": "packages/connector-sdk/package.json",
+      "size_bytes": 305,
+      "sha256": "4d7766e87726127ed5b341561796cd1183926301c110723b4cf26ab1a37b2a87"
+    },
+    {
+      "path": "packages/connector-sdk/src/index.ts",
+      "size_bytes": 647,
+      "sha256": "f47d3f2e825e10d0c0344c41423cef067a84bc53b4b68049ea670edcdc540b3e"
+    },
+    {
+      "path": "packages/contracts/package.json",
+      "size_bytes": 166,
+      "sha256": "1c7f97270f24d385811d717ca88e08a85e976e8e57baee1a5110c3431e6cf98c"
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "size_bytes": 983,
+      "sha256": "fd478121be4a52ecef52d960ed9c82255954bde42392993708237c535db849b7"
+    },
+    {
+      "path": "packages/database/drizzle.config.ts",
+      "size_bytes": 377,
+      "sha256": "52f2f3b8e21a14525ba31ffa8b1718de3c3ff873b6951af4566ba6dfc9e67988"
+    },
+    {
+      "path": "packages/database/migrations/README.md",
+      "size_bytes": 373,
+      "sha256": "31acc7099861acf1925f4eb34e61447d9ccd3bac4032551cdb31691df9472da3"
+    },
+    {
+      "path": "packages/database/package.json",
+      "size_bytes": 303,
+      "sha256": "fcc832de595175f5b02a90dcdcec2d196d64449651970090174f37bc2f0c5134"
+    },
+    {
+      "path": "packages/database/src/schema/index.ts",
+      "size_bytes": 275,
+      "sha256": "0e2bac39c4944ff000fc7fbcf9e8eaed29f84fe84e59e535c2990310626fe9ee"
+    },
+    {
+      "path": "packages/domain/package.json",
+      "size_bytes": 200,
+      "sha256": "87451f8e0f4dce5ba4d8e68920a5ba455f4897c96eaa393e9efe7529773dab73"
+    },
+    {
+      "path": "packages/domain/src/time.ts",
+      "size_bytes": 1827,
+      "sha256": "a86c5eede214675e59e30b3b92c4ce2eda4ab0c27d21f0d10d1817bde63598f3"
+    },
+    {
+      "path": "packages/model-gateway/package.json",
+      "size_bytes": 297,
+      "sha256": "d43964de5a2def969549423a6e777befed8242e63f468174f96ae5ca806e1089"
+    },
+    {
+      "path": "packages/model-gateway/src/index.ts",
+      "size_bytes": 92,
+      "sha256": "200e4059b8e5246998b4157029649417c3b8bf5b6ccea5c0e7bc3825dc3046f2"
+    },
+    {
+      "path": "packages/model-gateway/src/port.ts",
+      "size_bytes": 670,
+      "sha256": "d631bbc7d1d786cf5a47afce14143cf4a8c837bfba2cb02439769dd38e80c18a"
+    },
+    {
+      "path": "packages/permissions/package.json",
+      "size_bytes": 296,
+      "sha256": "9ad5305796b786a04a51bce97e78031310a6a8c33e54d0805da499c605a73cab"
+    },
+    {
+      "path": "packages/permissions/src/index.ts",
+      "size_bytes": 633,
+      "sha256": "d0b3244379daea4700a3f8dd546bf479ade543bb1a859d7c9ca7dc7c0b7d4c3e"
+    },
+    {
+      "path": "packages/storage/package.json",
+      "size_bytes": 286,
+      "sha256": "30a6b636fee4f18f8b409c730a9d82f7aa93b3fb2795407098c3f48c19a7c641"
+    },
+    {
+      "path": "packages/storage/src/index.ts",
+      "size_bytes": 60,
+      "sha256": "0e0913902e6e45c2527b0f84f580e4ab507d3263ba865df2080d4150374e1452"
+    },
+    {
+      "path": "packages/storage/src/port.ts",
+      "size_bytes": 600,
+      "sha256": "9b0ba6535306e11a9670d0557d0763ccb209ce2a9e8c3f116c5b6946df92990d"
+    },
+    {
+      "path": "packages/ui/package.json",
+      "size_bytes": 256,
+      "sha256": "4791c70380cc6138bfc184a807048d566822362552b72d3e2d3d4e858532b9f4"
+    },
+    {
+      "path": "packages/ui/src/index.ts",
+      "size_bytes": 131,
+      "sha256": "ea10684b6e0b3e4fa26c0a85903cefaf2e943b5ab4f228272b64d73bcc5ae252"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "size_bytes": 551,
+      "sha256": "401e978142d20f97685fe57f3224ae5681717fda70aa7897123a310f54441c58"
+    },
+    {
+      "path": "prettier.config.mjs",
+      "size_bytes": 173,
+      "sha256": "26a061956ac7c6a43ba6b82bb02511975b0e4f7210669bcfb86b93bdcf478785"
+    },
+    {
+      "path": "scripts/README.md",
+      "size_bytes": 235,
+      "sha256": "d41b1020a71a5205f4074dd9c4f60d5cfc3f38bd5def73e1f67ac820954baefb"
+    },
+    {
+      "path": "tests/README.md",
+      "size_bytes": 452,
+      "sha256": "bae0c3d7f602654e0b5a381855d5e38e4f7ac6f10c6c8dc836dcfc63c38fa3ac"
+    },
+    {
+      "path": "tsconfig.base.json",
+      "size_bytes": 421,
+      "sha256": "8967925a79537777512331ca6526d24009e3c4b5fcb1df939a9b7cc8109f1941"
+    }
+  ]
+}

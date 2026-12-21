@@ -1,0 +1,14 @@
+{
+  "name": "@lifeos/model-gateway",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Policy-controlled AI provider abstraction.",
+  "exports": {
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@lifeos/contracts": "workspace:*"
+  }
+}

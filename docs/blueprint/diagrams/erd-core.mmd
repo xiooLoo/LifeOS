@@ -1,0 +1,24 @@
+erDiagram
+  PRINCIPAL ||--o{ MEMBERSHIP : has
+  WORKSPACE ||--o{ MEMBERSHIP : contains
+  WORKSPACE ||--o{ ENTITY : owns
+  ENTITY ||--o| PERSON : specializes
+  ENTITY ||--o| PLACE : specializes
+  ENTITY ||--o| EVENT : specializes
+  ENTITY ||--o| MEMORY_ENTRY : specializes
+  ENTITY ||--o{ REVISION : versions
+  ENTITY ||--o{ ENTITY_SOURCE : evidenced_by
+  SOURCE ||--o{ ENTITY_SOURCE : supports
+  ENTITY ||--o{ RELATION : from_or_to
+  WORKSPACE ||--o{ INBOX_ITEM : receives
+  DOCUMENT ||--o{ DOCUMENT_VERSION : versions
+  BLOB ||--o{ DOCUMENT_VERSION : stores
+  ENTITY ||--o{ ATTACHMENT : attaches
+  DOCUMENT ||--o{ ATTACHMENT : referenced_by
+  ENTITY ||--o{ SEARCH_DOCUMENT : indexed_as
+  WORKSPACE ||--o{ CONVERSATION : scopes
+  CONVERSATION ||--o{ MESSAGE : contains
+  MESSAGE ||--o{ CITATION : cites
+  REVISION ||--o{ CITATION : source_version
+  WORKSPACE ||--o{ JOB : queues
+  PRINCIPAL ||--o{ AUDIT_EVENT : acts

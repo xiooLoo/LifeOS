@@ -1,0 +1,214 @@
+openapi: 3.1.0
+info:
+  title: LifeOS API
+  version: 1.0.0-draft
+  description: 知生 LifeOS V0.1 API 契约初稿。实际实现前需由 OpenAPI lint 和 Owner 审阅。
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /me:
+    get:
+      summary: 获取当前身份
+      responses:
+        "200":
+          description: 当前身份与可访问工作空间
+  /workspaces:
+    get:
+      summary: 获取可访问工作空间
+      responses:
+        "200":
+          description: 工作空间列表
+  /workspaces/{workspaceId}/events:
+    parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: 查询人生事件
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: 事件分页
+    post:
+      summary: 创建人生事件
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvent"
+      responses:
+        "201":
+          description: 事件已创建
+        "409":
+          description: 幂等键冲突
+  /workspaces/{workspaceId}/timeline:
+    get:
+      summary: 查询生命时间轴
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: from
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          schema: { type: string, format: date }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: 时间轴结果
+  /workspaces/{workspaceId}/search:
+    get:
+      summary: 全局关键词检索
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: 仅返回当前主体有权访问的结果
+  /workspaces/{workspaceId}/conversations/{conversationId}/runs:
+    post:
+      summary: 发起只读 AI 问答
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question, retrievalScope]
+              properties:
+                question: { type: string, maxLength: 8000 }
+                retrievalScope:
+                  type: object
+                  properties:
+                    entityIds:
+                      type: array
+                      items: { type: string, format: uuid }
+                    sensitivityCeiling:
+                      type: integer
+                      minimum: 0
+                      maximum: 3
+      responses:
+        "202":
+          description: 返回 runId；结果通过 SSE 获取
+  /workspaces/{workspaceId}/runs/{runId}/events:
+    get:
+      summary: AI 问答 SSE 事件流
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: runId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Last-Event-ID
+          schema: { type: string }
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /workspaces/{workspaceId}/exports:
+    post:
+      summary: 创建通用格式导出任务
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: 导出任务已排队
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lifeos_session
+  schemas:
+    CreateEvent:
+      type: object
+      required: [title, category, time]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        category:
+          type: string
+        description:
+          type: string
+        sensitivity:
+          type: integer
+          minimum: 0
+          maximum: 4
+        time:
+          type: object
+          required: [precision]
+          properties:
+            precision:
+              type: string
+              enum: [UNKNOWN, YEAR, MONTH, DAY, INSTANT, INTERVAL]
+            startDate:
+              type: string
+              format: date
+            endDateExclusive:
+              type: string
+              format: date
+            occurredAt:
+              type: string
+              format: date-time
+            timezone:
+              type: string
+            rawText:
+              type: string
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string }
+            details: { type: object }

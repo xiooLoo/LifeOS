@@ -1,0 +1,17 @@
+flowchart TB
+  U[Owner / Browser / PWA] --> G[LAN HTTPS Gateway]
+  G --> W[Vue 3 Web]
+  W --> A[NestJS API]
+  A --> P[Policy & Authorization]
+  A --> D[(PostgreSQL 18.x)]
+  A --> V[Vault Storage Adapter]
+  A --> M[Model Gateway - optional]
+  D --> O[Transactional Outbox / Job Queue]
+  O --> X[Worker]
+  X --> S[Search Index]
+  X --> E[Export / Backup Runner]
+  M --> L[Local Model Node - optional]
+  M --> C[Cloud Model - per-request policy]
+  E --> B[Encrypted Offline / Offsite Backup]
+  I[Existing Systems: Guofeng / Jianwei / Trilium] -. future read-only connector .-> H[LifeLink Connector Host]
+  H -. scoped API .-> A

@@ -1,0 +1,95 @@
+{
+  "product": "知生 · LifeOS",
+  "phase": 3,
+  "version": "3.0",
+  "status": "design-freeze-candidate",
+  "date": "2026-12-21",
+  "execution_status": "not_implemented_not_deployed",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "size": 3522,
+      "sha256": "b1b167a24e6020a52a5b71eba9a43967f65a2522924f820eb3a3e59b401e9549"
+    },
+    {
+      "path": "README.md",
+      "size": 4983,
+      "sha256": "380baeb5a573f9c46677d57f078995934143f3a9d85e9e0c8cb8accf834bafa5"
+    },
+    {
+      "path": "decisions/CHANGE_CONTROL.md",
+      "size": 867,
+      "sha256": "6031f2c312c19ff79365c403cde5c7181846e68d862dc2fc52878aa401ef596b"
+    },
+    {
+      "path": "diagrams/architecture.mmd",
+      "size": 625,
+      "sha256": "aaac6a9abda861d29620caddb22da29cd10a0c60b2f5514352dde5b3369a4196"
+    },
+    {
+      "path": "diagrams/erd-core.mmd",
+      "size": 917,
+      "sha256": "25555d9a0dbc49746f706f5addc9fdb0fb9fa94bb8e51190fdca762a6e4b2bca"
+    },
+    {
+      "path": "docs/01-product-spec.md",
+      "size": 7112,
+      "sha256": "0123088e5295a25b3358590a43c454ab97cbe266fa0398fab461fe98e72ff629"
+    },
+    {
+      "path": "docs/02-architecture.md",
+      "size": 7342,
+      "sha256": "a76dd200fe334e652c6196ff0e09d2c244c47318d96430c443d5722a4c48ee1e"
+    },
+    {
+      "path": "docs/03-data-model.md",
+      "size": 10785,
+      "sha256": "8189222b8e20a54f18b099de2618dafbfdbbd4bf04979afe7af6b2b3ef94e017"
+    },
+    {
+      "path": "docs/04-api-contract.md",
+      "size": 6901,
+      "sha256": "8c7019d78236599edaf03b3943587cd76e40ec812edcbac7653e8ef9bb4346ec"
+    },
+    {
+      "path": "docs/05-security-privacy.md",
+      "size": 5771,
+      "sha256": "454df2c8ffa7bad8a50b8a581adec1af044a0aa303b7063ea238b8e25a60a8a6"
+    },
+    {
+      "path": "docs/06-backup-portability.md",
+      "size": 4261,
+      "sha256": "f2ac2c08ff1ccca5cc2fc24d0686ba82a0f70d06e2df801317506cc19a1451aa"
+    },
+    {
+      "path": "docs/07-ui-design.md",
+      "size": 4605,
+      "sha256": "45155b076038ea704f134caa1d3a7ce567a1a025277962d9492b9c2bd580ba01"
+    },
+    {
+      "path": "docs/08-lifelink-integration.md",
+      "size": 3340,
+      "sha256": "c59167608fc013f17447992127e2e3770b2ea786093c1056504448d9c1761483"
+    },
+    {
+      "path": "docs/09-development-standard.md",
+      "size": 4094,
+      "sha256": "d610b761ad171e7d6a220e2d69b9fbe2ac3a637b4b169b1e62824fde25a801e0"
+    },
+    {
+      "path": "docs/10-implementation-plan.md",
+      "size": 7342,
+      "sha256": "7d85f86264846745186f65bd97314c3dff18f1a8caf923f174144b0fbfe0bf81"
+    },
+    {
+      "path": "docs/11-adr-register.md",
+      "size": 3252,
+      "sha256": "d155b18fafb01dd4b01de15debb107022853e200f5a13d23e8b6147c7ef57c47"
+    },
+    {
+      "path": "openapi/openapi-v1.yaml",
+      "size": 5835,
+      "sha256": "76cc044d3e88b647f2ff5be1cc3264450ba5241688e7f9e71bbd8535fcca17a2"
+    }
+  ]
+}

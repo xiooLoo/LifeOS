@@ -1,0 +1,14 @@
+{
+  "name": "@lifeos/permissions",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Centralized authorization policy contracts.",
+  "exports": {
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@lifeos/contracts": "workspace:*"
+  }
+}

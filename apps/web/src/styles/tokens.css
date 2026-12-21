@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: #253331;
+  background: #f6f7f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --lifeos-primary: #478d84;
+  --lifeos-primary-dark: #2e6c65;
+  --lifeos-background: #f6f7f4;
+  --lifeos-surface: #ffffff;
+  --lifeos-text: #253331;
+  --lifeos-muted: #78837f;
+  --lifeos-border: #e5eae5;
+  --lifeos-gold: #b89b70;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, textarea { font: inherit; }
+a { color: inherit; text-decoration: none; }
+
+.lifeos-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  height: 76px; padding: 0 clamp(20px, 6vw, 88px); display: flex;
+  align-items: center; justify-content: space-between; border-bottom: 1px solid var(--lifeos-border);
+  background: rgba(255, 255, 255, 0.78);
+}
+.brand { display: inline-flex; align-items: center; gap: 12px; }
+.brand-mark {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px;
+  color: white; background: var(--lifeos-primary); font-family: serif; font-size: 23px;
+}
+.brand strong, .brand small { display: block; }
+.brand strong { font-family: serif; font-size: 18px; letter-spacing: 2px; }
+.brand small { margin-top: 2px; color: var(--lifeos-muted); font-size: 10px; letter-spacing: 2px; }
+.environment-badge { padding: 7px 12px; border: 1px solid #d9e8e3; border-radius: 99px; color: var(--lifeos-primary-dark); font-size: 12px; }
+.main-content { width: min(1120px, calc(100% - 40px)); margin: 0 auto; flex: 1; }
+.hero { padding: clamp(60px, 10vw, 112px) 0 70px; max-width: 760px; }
+.eyebrow { margin: 0 0 18px; color: var(--lifeos-primary); font-size: 11px; letter-spacing: 2.4px; font-weight: 700; }
+h1 { margin: 0; font-family: Georgia, "Songti SC", "Noto Serif SC", serif; font-weight: 500; font-size: clamp(36px, 6vw, 64px); line-height: 1.3; letter-spacing: 1px; }
+h1 em { color: var(--lifeos-primary-dark); font-style: normal; }
+.hero-copy { max-width: 620px; margin: 24px 0 34px; color: var(--lifeos-muted); font-size: 15px; line-height: 1.9; }
+.status-card {
+  display: flex; align-items: flex-start; gap: 13px; max-width: 560px; padding: 18px 20px;
+  border: 1px solid #dce9e3; border-radius: 16px; background: #f0f6f2;
+}
+.status-dot { width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--lifeos-primary); }
+.status-card strong { font-size: 14px; }
+.status-card p { margin: 6px 0 0; color: var(--lifeos-muted); font-size: 12px; line-height: 1.6; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 20px; }
+.section-heading .eyebrow { margin-bottom: 7px; }
+h2 { margin: 0; font-family: Georgia, "Songti SC", "Noto Serif SC", serif; font-size: 25px; font-weight: 500; }
+.section-note { color: var(--lifeos-muted); font-size: 12px; }
+.foundation-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding-bottom: 70px; }
+.foundation-card { padding: 20px; min-height: 170px; border: 1px solid var(--lifeos-border); border-radius: 18px; background: var(--lifeos-surface); }
+.card-topline { display: flex; align-items: center; justify-content: space-between; }
+.card-icon { width: 28px; height: 28px; border-radius: 9px; background: #e8f1ed; }
+.card-state { color: var(--lifeos-muted); font-size: 11px; }
+.foundation-card h3 { margin: 20px 0 8px; font-family: serif; font-size: 17px; font-weight: 500; }
+.foundation-card p { margin: 0; color: var(--lifeos-muted); font-size: 12px; line-height: 1.7; }
+.footer { display: flex; justify-content: space-between; padding: 20px clamp(20px, 6vw, 88px); border-top: 1px solid var(--lifeos-border); color: var(--lifeos-muted); font-size: 11px; }
+@media (max-width: 760px) {
+  .foundation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section-note { display: none; }
+}
+@media (max-width: 420px) {
+  .foundation-grid { grid-template-columns: 1fr; }
+  .environment-badge { font-size: 10px; }
+  .footer { gap: 12px; flex-direction: column; }
+}
