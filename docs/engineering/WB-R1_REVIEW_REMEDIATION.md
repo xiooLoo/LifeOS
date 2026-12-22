@@ -127,7 +127,7 @@ bash scripts/test/run-integration.sh（隔离库 lifeos_test_<ts>_<rand>，结�
 
 - **数据**：无 schema 变更落地、无已有数据修改。迁移草案仅存放在 `docs/engineering/migrations/`，不会自动执行。
 - **API 变更（对客户端有影响的向后不兼容点）**：
-  - `GET /api/v1/entries`、`/documents`、`/search` 返回 `PagedResult`（`{ items, total, nextCursor, hasMore }` 或搜索 `{ entries:{items,total,nextCursor,hasMore}, documents:{...}, totals:{entries,documents} }`）。旧客户端只取 `items` 仍可用；`limit` 仍默认 20、上限 100（audit 默认 50/上限 200）。
+  - `GET /api/v1/entries`、`/documents`、`/search` 返回 `PagedResult`（`{ items, total, nextCursor }`）；搜索返回 `SearchResult`（`{ query, entries, documents, nextCursor, totals:{entries,documents} }`，记录与资料共用同一条游标）。旧客户端只取 `items` 仍可用；`limit` 仍默认 20、上限 100（audit 默认 50/上限 200）。
   - `POST /api/v1/export`（原为 `GET`）要求 body `{ confirmed: true, includeOriginals?: boolean }`；返回 `ExportBundle`（`manifest` + `entries` + `documents` + `formats`）。GET 导出不再提供。
   - 错误码新增/明确：`INVALID_CURSOR`（400）、`IDEMPOTENCY_CONFLICT`（409）、`EXPORT_FAILED`（500）、`INVALID_DOCUMENT`（400）、`FORBIDDEN`（403，权限或审计 RLS 拒绝）。
   - `POST /entries` 幂等：同 key 不同载荷 409；同 key 已成功重放返回首次 200 结果；删除后同 key 重放 409。

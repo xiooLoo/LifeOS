@@ -21,7 +21,7 @@
 
 ### 2.2 分页、幂等与并发契约（沿用 WB-R1 成果并写入 OpenAPI）
 
-- 列表/搜索统一返回：`{ items: T[], total: number, nextCursor: string | null, hasMore: boolean }`；搜索为 `{ entries, documents, totals }` 双流结构。游标为不透明字符串，客户端不得解析；类型或查询参数不匹配返回 `400 INVALID_CURSOR`。
+- 列表返回：`{ items: T[], total: number, nextCursor: string | null }`（是否还有下一页由 `nextCursor !== null` 表示）；搜索返回 `{ query, entries, documents, nextCursor: string | null, totals: { entries, documents } }`（两条结果流共用一条游标）。游标为不透明字符串，客户端不得解析；类型或查询参数不匹配返回 `400 INVALID_CURSOR`。
 - 导出：`POST /exports` 请求体 `{ confirmed: true, includeOriginals?: boolean }`；WB-R1 当前为同步返回完整 `ExportBundle`（`200`）。契约标注为 `200` 同步实现，目标态（WB-R4 备份/导出任务）改为 `202` + `exportJobId`，`GET /exports/{exportJobId}` 查询状态与下载；两阶段以相同响应字段 `manifest` 兼容。
 - 写请求：创建接受 `Idempotency-Key`（同键同载荷重放返回首次结果，不同载荷 `409 IDEMPOTENCY_CONFLICT`）；更新/归档/删除使用 `version` 字段做乐观锁（`409 VERSION_CONFLICT`），对应蓝图 `If-Match` 可后续以 ETag 兼容层补充。
 - 错误信封保持 `{ error: { code, message, requestId, details? } }`，并在 OpenAPI 中枚举 `code` 与 HTTP 状态映射（`INVALID_REQUEST` 400、`UNAUTHENTICATED` 401、`FORBIDDEN`/`WORKSPACE_FORBIDDEN`/`CSRF_FAILED` 403、`NOT_FOUND` 404、`VERSION_CONFLICT`/`IDEMPOTENCY_CONFLICT` 409、`RATE_LIMITED` 429、`EXPORT_FAILED`/`INTERNAL_ERROR` 500、`NOT_READY` 503）。
