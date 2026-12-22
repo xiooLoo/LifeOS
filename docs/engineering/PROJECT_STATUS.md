@@ -41,6 +41,12 @@
   - WB-R2 设计与迁移草案已提交（`WB-R2_DESIGN_DRAFT.md`、`WB-R2-0008/0009` 草案，未执行，不计为实现）。
   - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 12 文件 / 96 测试通过；Owner 批准隔离库窗口后集成测试 9 文件 / 75 测试通过（含 P08 导出冲突/过期/撤销边界）（首跑发现 `isTimelineCursor` 仍判旧字段 `startDate` 致时间轴游标误编码，已修正为 `sortAt` 后全通过；隔离库结束即 drop）。
   - 里程碑：已获 Owner 批准提交本轮改动、重建三镜像并重启 `lifeos-local` 供浏览器复验。未迁移。
+- **WB-R2A 设计交付（未实施、未迁移，`WB-R2A_DELIVERY.md`）**：
+  - 数据映射/字典/异常清单/回填校验：`WB-R2A_DATA_MAPPING.md`；
+  - ADR-018（实体内核映射）、ADR-019（OpenAPI v1.1）、ADR-020（Job/Outbox/Worker）均为 PROPOSED；
+  - OpenAPI 3.1 契约草案 `docs/openapi/openapi-v1.1.yaml`（15 路径 / 20 schema，内部引用解析通过）；
+  - 迁移预检 `WB-R2-0008_precheck.sql`、内核/RLS 草案 `WB-R2-0008_*`、Job/Outbox/RLS 草案 `WB-R2-0009_*`、回滚脚本与 README 更新；均未执行；
+  - 未新增/修改业务代码，未建库/迁移/构建/部署；待 Owner/GPT 评审后进入 WB-R2B 隔离实施。
 - **Gate D 状态（P4-06 ~ P4-09）：** 交付报告已提交（`P4-06_TO_P4-09_DELIVERY.md`），待 Owner 启动验证确认。
 - **Gate D 状态（P4-10）：** 交付报告已提交（`P4-10_BUILD_DOCKER_DEPLOY.md`），本地 Docker 服务栈已运行，待 Owner 打开 `http://127.0.0.1:8080` 验证。
 - **WB-R1 状态：** 整改报告与 ADR 草案已提交（`WB-R1_REVIEW_REMEDIATION.md`、`docs/engineering/adr/`），待 Owner 审阅；未 build、未部署、未迁移、未 Git commit/push。Docker `lifeos-local` 当前仍运行 P4-10 镜像（不含 WB-R1 新 API/新 UI）。

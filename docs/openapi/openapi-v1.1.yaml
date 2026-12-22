@@ -1,0 +1,711 @@
+openapi: 3.1.0
+info:
+  title: 知生 LifeOS API
+  version: 1.1.0-draft
+  description: |
+    WB-R2A 契约草案（未批准、未实施）。描述当前已实现 API（v1 扁平路径），
+    由 `x-lifeos` 标注与冻结蓝图（`docs/blueprint/openapi/openapi-v1.yaml`）的差异。
+    规范空间路径 `/api/v1/workspaces/{workspaceId}/...` 与 SSE/AI 端点尚未实现，
+    不在此契约中伪造为可用端点。
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本地 Docker（nginx 反向代理 /api）
+  - url: http://127.0.0.1:3100
+    description: 本地 API 直连
+tags:
+  - name: auth
+  - name: core
+  - name: documents
+  - name: export
+  - name: health
+x-lifeos:
+  status: DRAFT_FOR_WB_R2A_REVIEW
+  displayTimezone: Asia/Shanghai
+  responseEnvelope:
+    success: '{ data: T, meta: { requestId: string, createdAt: string } }'
+    error: '{ error: { code: string, message: string, requestId: string, details?: object } }'
+  compatibility:
+    legacyFlatRoutes: /api/v1/entries, /api/v1/documents, /api/v1/search, /api/v1/audit, /api/v1/export
+    workspaceSelection: 'x-lifeos-workspace-id header (optional; defaults to active workspace)'
+    plannedCanonicalRoutes: '/api/v1/workspaces/{workspaceId}/entries|documents|timeline|search|audit|exports (not yet implemented)'
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Owner 登录，返回会话 Cookie 与 CSRF 令牌
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginName, password]
+              properties:
+                loginName: { type: string, maxLength: 128 }
+                password: { type: string, maxLength: 1024 }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AuthSession' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: 撤销当前服务端会话并清除 Cookie
+      parameters:
+        - { $ref: '#/components/parameters/csrfHeader' }
+      responses:
+        '204': { description: 已退出，Cookie 清除 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/me:
+    get:
+      tags: [auth]
+      summary: 获取当前会话载荷
+      responses:
+        '200':
+          description: 会话信息
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AuthSession' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/workspaces:
+    get:
+      tags: [auth]
+      summary: 当前主体可访问的 workspace 列表
+      responses:
+        '200':
+          description: 空间列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Workspace' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/dashboard:
+    get:
+      tags: [core]
+      summary: 首页统计与最近记录（按统一权限过滤）
+      responses:
+        '200':
+          description: 仪表盘
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DashboardSummary' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/entries:
+    get:
+      tags: [core]
+      summary: 分页列出条目（status=ARCHIVED 时为事件时间时间轴）
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [INBOX, ARCHIVED, ALL] }
+        - name: q
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/EntryPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [core]
+      summary: 创建条目（支持 Idempotency-Key）
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, maxLength: 128 }
+        - { $ref: '#/components/parameters/csrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntryInput' }
+      responses:
+        '200':
+          description: 创建成功的条目（重放相同键同载荷返回首次结果）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Entry' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/entries/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [core]
+      summary: 条目详情
+      responses:
+        '200':
+          description: 条目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Entry' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [core]
+      summary: 编辑条目（强制 version 乐观锁；未触碰的 date 保留完整原文）
+      parameters:
+        - { $ref: '#/components/parameters/csrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntryUpdate' }
+      responses:
+        '200':
+          description: 更新后的条目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Entry' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [core]
+      summary: 软删除条目（version 乐观锁）
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - { $ref: '#/components/parameters/csrfHeader' }
+      responses:
+        '200': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/entries/{id}/archive:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [core]
+      summary: 归档到时间轴
+      parameters:
+        - { $ref: '#/components/parameters/csrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: 归档后的条目
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Entry' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/search:
+    get:
+      tags: [core]
+      summary: 搜索条目与资料（子串匹配；双流共享游标）
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200':
+          description: 搜索结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SearchResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/documents:
+    get:
+      tags: [documents]
+      summary: 分页列出资料元数据
+      parameters:
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200':
+          description: 资料分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DocumentPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [documents]
+      summary: 上传文档原件（base64，≤5 MiB）
+      parameters:
+        - { $ref: '#/components/parameters/csrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentUpload' }
+      responses:
+        '201':
+          description: 上传成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Document' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/documents/{id}/download:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [documents]
+      summary: 下载文档原件（授权先于读取，返回附件流）
+      responses:
+        '200':
+          description: 原件二进制
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/audit:
+    get:
+      tags: [core]
+      summary: 最近审计记录（需审计读取权限）
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: 审计事件列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AuditEvent' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/export:
+    post:
+      tags: [export]
+      summary: 明确确认后基于一致快照导出当前空间（逐对象 READ+EXPORT 授权）
+      parameters:
+        - { $ref: '#/components/parameters/csrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExportRequest' }
+      responses:
+        '200':
+          description: 导出包（含完整性校验清单）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Success' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ExportBundle' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/v1/health/live:
+    get:
+      tags: [health]
+      summary: 进程存活检查
+      responses:
+        '200':
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  service: { type: string, const: lifeos-api }
+  /api/v1/health/ready:
+    get:
+      tags: [health]
+      summary: 就绪检查（实际探测数据库与存储）
+      responses:
+        '200':
+          description: 就绪
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '503':
+          description: 未就绪
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+components:
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    cursor:
+      name: cursor
+      in: query
+      description: 不透明游标（base64url JSON），绑定排序模式/查询；非法或跨模式返回 400 INVALID_CURSOR。
+      schema: { type: string }
+    csrfHeader:
+      name: x-csrf-token
+      in: header
+      schema: { type: string }
+  responses:
+    Error:
+      description: 统一错误响应
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Meta:
+      type: object
+      required: [requestId, createdAt]
+      properties:
+        requestId: { type: string }
+        createdAt: { type: string, format: date-time }
+    ApiError:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - INVALID_CURSOR
+            - INVALID_DOCUMENT
+            - UNAUTHENTICATED
+            - INVALID_CREDENTIALS
+            - CSRF_FAILED
+            - FORBIDDEN
+            - WORKSPACE_FORBIDDEN
+            - NOT_FOUND
+            - VERSION_CONFLICT
+            - IDEMPOTENCY_CONFLICT
+            - RATE_LIMITED
+            - EXPORT_FAILED
+            - INTERNAL_ERROR
+            - NOT_READY
+        message: { type: string }
+        requestId: { type: string }
+        details: { type: object, additionalProperties: true }
+    Success:
+      type: object
+      required: [data, meta]
+      properties:
+        data: {}
+        meta: { $ref: '#/components/schemas/Meta' }
+    AuthSession:
+      type: object
+      required: [principal, csrfToken, expiresAt]
+      properties:
+        principal: { $ref: '#/components/schemas/Principal' }
+        workspace:
+          oneOf:
+            - { $ref: '#/components/schemas/Workspace' }
+            - { type: 'null' }
+        csrfToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+    Principal:
+      type: object
+      required: [id, type, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [OWNER, AGENT, INTEGRATION] }
+        displayName: { type: string }
+    Workspace:
+      type: object
+      required: [id, name, workspaceType, role, isOwner]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        workspaceType: { type: string }
+        role: { type: string }
+        isOwner: { type: boolean }
+    LifeEventTime:
+      oneOf:
+        - type: object
+          required: [precision]
+          properties:
+            precision: { type: string, const: UNKNOWN }
+            rawText: { type: string }
+        - type: object
+          required: [precision, startDate, endDateExclusive]
+          properties:
+            precision: { type: string, enum: [YEAR, MONTH, DAY] }
+            startDate: { type: string, format: date }
+            endDateExclusive: { type: string, format: date }
+            rawText: { type: string }
+        - type: object
+          required: [precision, occurredAt, timezone]
+          properties:
+            precision: { type: string, const: INSTANT }
+            occurredAt: { type: string, format: date-time }
+            timezone: { type: string }
+            rawText: { type: string }
+        - type: object
+          required: [precision, rawText]
+          properties:
+            precision: { type: string, const: INTERVAL }
+            rawText: { type: string }
+            startDate: { type: string, format: date }
+            endDateExclusive: { type: string, format: date }
+    EntryInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        body: { type: string, maxLength: 10000 }
+        date:
+          oneOf:
+            - { type: string, maxLength: 32 }
+            - { $ref: '#/components/schemas/LifeEventTime' }
+        sensitivity: { type: integer, enum: [1, 2, 3], default: 2 }
+    EntryUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/EntryInput' }
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1 }
+    Entry:
+      type: object
+      required: [id, workspaceId, title, body, time, sensitivity, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        workspaceId: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        time: { $ref: '#/components/schemas/LifeEventTime' }
+        sensitivity: { type: integer, enum: [1, 2, 3] }
+        status: { type: string, enum: [INBOX, ARCHIVED] }
+        version: { type: integer }
+        archivedAt: { oneOf: [{ type: string, format: date-time }, { type: 'null' }] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EntryPage:
+      type: object
+      required: [items, total, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Entry' }
+        total: { type: integer }
+        nextCursor: { oneOf: [{ type: string }, { type: 'null' }] }
+    SearchResult:
+      type: object
+      required: [query, entries, documents, nextCursor, totals]
+      properties:
+        query: { type: string }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/Entry' }
+        documents:
+          type: array
+          items: { $ref: '#/components/schemas/Document' }
+        nextCursor: { oneOf: [{ type: string }, { type: 'null' }] }
+        totals:
+          type: object
+          required: [entries, documents]
+          properties:
+            entries: { type: integer }
+            documents: { type: integer }
+    Document:
+      type: object
+      required: [id, workspaceId, title, sensitivity, currentVersion, filename, mimeType, byteSize, sha256, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        workspaceId: { type: string, format: uuid }
+        title: { type: string }
+        sensitivity: { type: integer, enum: [1, 2, 3] }
+        currentVersion: { type: integer }
+        filename: { type: string }
+        mimeType: { type: string }
+        byteSize: { type: integer }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DocumentUpload:
+      type: object
+      required: [title, filename, contentBase64]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        contentBase64: { type: string, contentEncoding: base64 }
+        sensitivity: { type: integer, enum: [1, 2, 3], default: 2 }
+    DocumentPage:
+      type: object
+      required: [items, total, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Document' }
+        total: { type: integer }
+        nextCursor: { oneOf: [{ type: string }, { type: 'null' }] }
+    AuditEvent:
+      type: object
+      required: [id, action, resourceType, resourceId, metadata, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { oneOf: [{ type: string }, { type: 'null' }] }
+        metadata: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      required: [inboxCount, timelineCount, documentCount, recent]
+      properties:
+        inboxCount: { type: integer }
+        timelineCount: { type: integer }
+        documentCount: { type: integer }
+        recent:
+          type: array
+          items: { $ref: '#/components/schemas/Entry' }
+    ExportRequest:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed: { type: boolean, const: true }
+        includeOriginals: { type: boolean, default: false }
+    ExportBundle:
+      type: object
+      required: [manifest, workspace, entries, documents, formats]
+      properties:
+        manifest:
+          type: object
+          additionalProperties: true
+        workspace: { $ref: '#/components/schemas/Workspace' }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/Entry' }
+        documents:
+          type: array
+          items: { $ref: '#/components/schemas/Document' }
+        formats:
+          type: object
+          required: [entriesJsonl, entriesMarkdown, documentsCsv]
+          properties:
+            entriesJsonl: { type: string }
+            entriesMarkdown: { type: string }
+            documentsCsv: { type: string }
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          required: [process, database, storage]
+          properties:
+            process: { type: string, enum: [ok] }
+            database: { type: string, enum: [ok, unavailable] }
+            storage: { type: string, enum: [ok, unavailable] }

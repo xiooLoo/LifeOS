@@ -1,6 +1,7 @@
 # WB-R2 设计草案：数据内核演进与后台任务
 
-- **状态：** DRAFT（设计草案，未批准、未实施、未执行任何迁移；草案不计为功能实现）
+- **状态：** DRAFT（早期设计草案，未批准、未实施、未执行任何迁移；草案不计为功能实现）
+- **WB-R2A 细化：** 数据映射/字典见 `WB-R2A_DATA_MAPPING.md`；正式评审稿见 `docs/engineering/adr/ADR-018/019/020`；契约见 `docs/openapi/openapi-v1.1.yaml`；迁移预检与草案见 `docs/engineering/migrations/WB-R2-*`。
 - **日期：** 2026-12-22
 - **依据：** `LifeOS-Review-5973a25.md` 第 5 节末段；ADR 草案 `WB-R1_ADR-018`、`019`、`020`
 - **约束：** 仅使用合成数据；迁移需先只读预检与 Owner 审批；不引入新外部依赖（仅 PostgreSQL）
