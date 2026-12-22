@@ -3,7 +3,12 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { AuditEvent } from '../../../../packages/contracts/src/index.ts';
 import { ApiError, exportWorkspace, fetchAudit } from '../api';
-import { createExportGate, createRequestGate, exportSessionKey } from '../behavior';
+import {
+  createExportGate,
+  createRequestGate,
+  exportOutcomeApplies,
+  exportSessionKey,
+} from '../behavior';
 import { actionLabel, formatDateTime, triggerDownload } from '../format';
 import { useAuthStore } from '../stores/auth';
 import { useUiStore } from '../stores/ui';
@@ -68,7 +73,7 @@ function currentExportOrigin(): { workspaceId: string; sessionKey: string } {
 }
 
 function isExportStillCurrent(ticket: ReturnType<typeof exportGate.begin>): boolean {
-  return exportGate.isCurrent(ticket, currentExportOrigin());
+  return exportOutcomeApplies(exportGate, ticket, currentExportOrigin());
 }
 
 async function confirmExport(): Promise<void> {

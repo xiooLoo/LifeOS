@@ -873,4 +873,143 @@ describe('unified permission policy on core API', () => {
     expect(workspaceDenied.statusCode).toBe(403);
     expect((workspaceDenied.json() as ErrorBody).error.code).toBe('FORBIDDEN');
   });
+
+  it('P08: export authorization ignores expired/revoked DENY grants and resolves ALLOW/DENY conflicts by DENY', async () => {
+    const auth = await ownerLogin();
+    const self: AgentAuth = { ...auth, principalId: owner.principalId, sessionId: '' };
+    const conflictExport = await createEntry(auth, { title: '边界·ALLOW与DENY冲突（导出）' });
+    const conflictRead = await createEntry(auth, { title: '边界·ALLOW与DENY冲突（读取）' });
+    const expiredDeny = await createEntry(auth, { title: '边界·已过期拒绝' });
+    const revokedDeny = await createEntry(auth, { title: '边界·已撤销拒绝' });
+    const normal = await createEntry(auth, { title: '边界·正常允许' });
+    const { document } = await createDocument(auth, { title: '边界·撤销拒绝后仍允许的原件' });
+
+    // ALLOW + DENY on the same object/action/purpose: DENY wins.
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: conflictExport.id,
+      effect: 'ALLOW',
+      actions: ['READ', 'EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: conflictExport.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: conflictRead.id,
+      effect: 'ALLOW',
+      actions: ['READ'],
+      purpose: CONTENT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: conflictRead.id,
+      effect: 'DENY',
+      actions: ['READ'],
+      purpose: CONTENT_PURPOSE,
+      maxSensitivity: 3,
+    });
+
+    // Expired DENY must no longer block export.
+    const pastCreated = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    const pastExpiry = new Date(Date.now() - 3600 * 1000).toISOString();
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: expiredDeny.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+      createdAt: pastCreated,
+      expiresAt: pastExpiry,
+    });
+
+    // Revoked DENY must no longer block export.
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: revokedDeny.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await migratorPool.query(
+      `update iam.grant set revoked_at = greatest(now(), created_at)
+        where workspace_id = $1::uuid and principal_id = $2::uuid
+          and resource_type = 'INBOX' and resource_id = $3::uuid and revoked_at is null`,
+      [owner.workspaceId, owner.principalId, revokedDeny.id],
+    );
+
+    // Revoked DENY on a DOCUMENT also stops blocking, so the original is exported and verified.
+    await addGrant(self, {
+      resourceType: 'DOCUMENT',
+      resourceId: document.id,
+      effect: 'DENY',
+      actions: ['READ', 'EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await migratorPool.query(
+      `update iam.grant set revoked_at = greatest(now(), created_at)
+        where workspace_id = $1::uuid and principal_id = $2::uuid
+          and resource_type = 'DOCUMENT' and resource_id = $3::uuid and revoked_at is null`,
+      [owner.workspaceId, owner.principalId, document.id],
+    );
+
+    // Expired and revoked workspace-level DENY grants for EXPORT are ignored too.
+    await addGrant(self, {
+      resourceType: 'WORKSPACE',
+      resourceId: owner.workspaceId,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+      createdAt: pastCreated,
+      expiresAt: pastExpiry,
+    });
+    await addGrant(self, {
+      resourceType: 'WORKSPACE',
+      resourceId: owner.workspaceId,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    await migratorPool.query(
+      `update iam.grant set revoked_at = greatest(now(), created_at)
+        where workspace_id = $1::uuid and principal_id = $2::uuid
+          and resource_type = 'WORKSPACE' and resource_id = $1::uuid
+          and revoked_at is null and expires_at > now()`,
+      [owner.workspaceId, owner.principalId],
+    );
+
+    const response = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: true, includeOriginals: true },
+    });
+    expect(response.statusCode).toBe(200);
+    const bundle = (response.json() as { data: ExportBundle }).data;
+    const exportedIds = bundle.entries.map((entry) => entry.id);
+    expect(exportedIds).toContain(expiredDeny.id);
+    expect(exportedIds).toContain(revokedDeny.id);
+    expect(exportedIds).toContain(normal.id);
+    expect(exportedIds).not.toContain(conflictExport.id);
+    expect(exportedIds).not.toContain(conflictRead.id);
+    expect(bundle.manifest.counts).toEqual({ entries: 3, documents: 1 });
+    expect(bundle.documents).toHaveLength(1);
+    expect(bundle.documents[0]?.original?.verified).toBe(true);
+    expect(bundle.manifest.files).toHaveLength(1);
+    for (const excluded of ['边界·ALLOW与DENY冲突（导出）', '边界·ALLOW与DENY冲突（读取）']) {
+      expect(bundle.formats.entriesJsonl).not.toContain(excluded);
+      expect(bundle.formats.entriesMarkdown).not.toContain(excluded);
+    }
+  });
 });

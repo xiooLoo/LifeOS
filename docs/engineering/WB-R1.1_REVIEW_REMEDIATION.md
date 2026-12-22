@@ -37,7 +37,7 @@
 | `docs/engineering/PROJECT_STATUS.md`、`PHASE4_TASKS.md`、`TEST_STRATEGY.md` | 记录 WB-R1.1 状态、测试统计、未运行项与部署镜像状态 |
 | `tests/unit/permissions.test.ts` | 新增 3 项：对象级 DENY EXPORT、DENY READ、工作空间 DENY EXPORT 组合 |
 | `tests/unit/frontend-behavior.test.ts` | 新增 6 项：六种精度原文保留、修改/清空语义、导出下载门禁（A→B→A、退出/会话替换、空会话） |
-| `tests/integration/permissions-api.test.ts` | 新增 P07（已运行通过）：INBOX/EVENT/DOCUMENT × READ-only/EXPORT-only DENY 矩阵、工作空间 DENY、含原件导出且被拒原件文件已删除仍成功（证明未打开） |
+| `tests/integration/permissions-api.test.ts` | 新增 P07（已运行通过）与 P08（18:42 已运行通过）：INBOX/EVENT/DOCUMENT × READ-only/EXPORT-only DENY 矩阵、工作空间 DENY、含原件导出且被拒原件文件已删除仍成功（证明未打开） |
 | `tests/integration/pagination-export.test.ts` | 新增 L04（已运行通过）：跨年 INSTANT（2025-12-31T16:30Z → 2026 本地）、同日不同时刻、同时间戳、DAY 与 INSTANT 混排、开放起点区间与 UNKNOWN 置后、limit=2 多页与唯一性 |
 
 ### 2.2 新增文件
@@ -88,8 +88,9 @@ bash scripts/test/run-integration.sh（Owner 批准隔离库窗口）
   首次运行：测试 74 项中 3 项失败——全部源于 isTimelineCursor 仍判定旧字段 'startDate'，
             时间轴游标被误编码为 entries 游标（导致时间轴第 2 页 400、跨模式反向游标未拒绝）
   修复后重跑：Test Files 9 passed (9) | Tests 74 passed (74)
+  含 P08 复验（18:42）：Test Files 9 passed (9) | Tests 75 passed (75)
   隔离库 lifeos_test_<ts>_<rand> 运行结束已 drop，未触碰演示库与 Docker 卷
-  文件：health 3、permissions-api 7（含 P07）、pagination-export 9（L01–L04、E01–E04）、
+  文件：health 3、permissions-api 8（P01–P08）、pagination-export 9（L01–L04、E01–E04）、
         idempotency-time 6、iam 17、auth 11、auth-api 14、core 4、core-api 4
 ```
 
@@ -134,7 +135,7 @@ bash scripts/test/run-integration.sh（Owner 批准隔离库窗口）
 
 ## 8. 已获批准与待办
 
-1. ~~隔离库复跑集成测试~~：已获 Owner 批准并运行，9 文件 / 74 项通过（修复 `isTimelineCursor` 守卫后）。
+1. ~~隔离库复跑集成测试~~：已获 Owner 批准并运行，9 文件 / 75 项通过（修复 `isTimelineCursor` 守卫后，含 P08）。
 2. ~~提交本轮改动~~：已获 Owner 批准（提交见 Git 记录；未推送，除非另行指示）。
 3. ~~重建镜像并在浏览器复验~~：已获 Owner 批准，重建后 `lifeos-local` 运行 WB-R1.1 镜像，由 Owner 打开 `http://127.0.0.1:8080` 复验。
 4. 待审阅：`WB-R2_DESIGN_DRAFT.md`、`WB-R2-0008/0009` 迁移草案与 ADR-018/019/020；批准后进入 WB-R2 正式设计与实现。

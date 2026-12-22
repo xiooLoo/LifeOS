@@ -367,3 +367,85 @@ describe('object-level export requires both READ and EXPORT', () => {
     ).toBe(false);
   });
 });
+
+describe('export authorization edge cases', () => {
+  const denyGrant = (overrides: Partial<Grant> = {}): Grant =>
+    grant({
+      principalId: OWNER_ID,
+      actions: ['EXPORT'],
+      purpose: 'core.export',
+      effect: 'DENY',
+      maxSensitivity: 3,
+      ...overrides,
+    });
+
+  it('lets DENY win over an explicit ALLOW for EXPORT on the same object', () => {
+    const ctx: AccessContext = {
+      ...ownerContext(),
+      grants: [
+        denyGrant({
+          effect: 'ALLOW',
+          actions: ['READ', 'EXPORT'],
+          purpose: 'core.export',
+        }),
+        denyGrant({ effect: 'DENY' }),
+      ],
+    };
+    expect(canAccess(ctx, resource(2), 'EXPORT', 'core.export', NOW)).toBe(false);
+  });
+
+  it('ignores expired and revoked DENY grants for READ and EXPORT', () => {
+    const expired: AccessContext = {
+      ...ownerContext(),
+      grants: [
+        denyGrant({ expiresAt: NOW - 1_000 }),
+        denyGrant({
+          actions: ['READ'],
+          purpose: 'core.content.read',
+          expiresAt: NOW - 1_000,
+        }),
+      ],
+    };
+    expect(canAccess(expired, resource(2), 'EXPORT', 'core.export', NOW)).toBe(true);
+    expect(canAccess(expired, resource(2), 'READ', 'core.content.read', NOW)).toBe(true);
+
+    const revoked: AccessContext = {
+      ...ownerContext(),
+      grants: [
+        denyGrant({ revokedAt: NOW - 1_000 }),
+        denyGrant({
+          actions: ['READ'],
+          purpose: 'core.content.read',
+          revokedAt: NOW - 1_000,
+        }),
+      ],
+    };
+    expect(canAccess(revoked, resource(2), 'EXPORT', 'core.export', NOW)).toBe(true);
+    expect(canAccess(revoked, resource(2), 'READ', 'core.content.read', NOW)).toBe(true);
+  });
+
+  it('ignores expired or revoked workspace DENY grants for export', () => {
+    const resourceWs = {
+      workspaceId: WORKSPACE_ID,
+      type: 'WORKSPACE' as const,
+      id: WORKSPACE_ID,
+      sensitivity: 1 as const,
+    };
+    const ctx: AccessContext = {
+      ...ownerContext(),
+      grants: [
+        denyGrant({
+          resourceType: 'WORKSPACE',
+          resourceId: WORKSPACE_ID,
+          expiresAt: NOW - 1_000,
+        }),
+        denyGrant({
+          resourceType: 'WORKSPACE',
+          resourceId: WORKSPACE_ID,
+          revokedAt: NOW - 1_000,
+        }),
+      ],
+    };
+    expect(canAccess(ctx, resourceWs, 'EXPORT', 'core.export', NOW)).toBe(true);
+  });
+});

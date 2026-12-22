@@ -10,6 +10,7 @@ import {
   decideLogoutFailure,
   entryDateForInput,
   entryDateToPayload,
+  exportOutcomeApplies,
   exportSessionKey,
   needsSensitivityConfirm,
   updateEntryTimeText,
@@ -380,6 +381,22 @@ describe('time rawText preservation across edit states (untouched / modified / c
         endDateExclusive: '2022-03-01',
       },
     },
+    {
+      label: 'INTERVAL open start',
+      time: {
+        precision: 'INTERVAL',
+        rawText: '某个冬天之前',
+        endDateExclusive: '2025-06-01',
+      },
+    },
+    {
+      label: 'INTERVAL open end',
+      time: {
+        precision: 'INTERVAL',
+        rawText: '从那年春天起',
+        startDate: '2021-03-01',
+      },
+    },
   ];
 
   it('keeps the complete time object and rawText when only the title changes (all six precisions)', () => {
@@ -531,5 +548,58 @@ describe('export download gate (late response after workspace/session change)', 
     const unauthenticated = { workspaceId: 'ws-A', sessionKey: exportSessionKey(null) };
     const ticket = gate.begin(unauthenticated);
     expect(gate.isCurrent(ticket, unauthenticated)).toBe(false);
+  });
+});
+
+describe('late export outcome branches (success download / failure notice)', () => {
+  const session = { csrfToken: 'csrf-a', principal: { id: 'owner-1' } };
+  const originA = { workspaceId: 'ws-A', sessionKey: exportSessionKey(session) };
+  const originB = { workspaceId: 'ws-B', sessionKey: exportSessionKey(session) };
+
+  function simulateOutcome(
+    gate: ReturnType<typeof createExportGate>,
+    ticket: ReturnType<ReturnType<typeof createExportGate>['begin']>,
+    origin: { workspaceId: string; sessionKey: string },
+    kind: 'success' | 'failure',
+    counters: { downloads: number; notices: number; errors: number },
+  ): void {
+    if (!exportOutcomeApplies(gate, ticket, origin)) {
+      return;
+    }
+    if (kind === 'success') {
+      counters.downloads += 1;
+      counters.notices += 1;
+    } else {
+      counters.errors += 1;
+    }
+  }
+
+  it('ignores both late success and late failure after switching A→B', () => {
+    const gate = createExportGate();
+    const ticket = gate.begin(originA);
+    // Workspace switch invalidates outstanding responses and clears state.
+    gate.invalidate();
+    const counters = { downloads: 0, notices: 0, errors: 0 };
+    simulateOutcome(gate, ticket, originB, 'success', counters);
+    simulateOutcome(gate, ticket, originB, 'failure', counters);
+    simulateOutcome(gate, ticket, originA, 'success', counters);
+    simulateOutcome(gate, ticket, originA, 'failure', counters);
+    expect(counters).toEqual({ downloads: 0, notices: 0, errors: 0 });
+
+    // A new export in B is current and applies normally.
+    const fresh = gate.begin(originB);
+    simulateOutcome(gate, fresh, originB, 'success', counters);
+    expect(counters).toEqual({ downloads: 1, notices: 1, errors: 0 });
+  });
+
+  it('ignores both late success and late failure after logout', () => {
+    const gate = createExportGate();
+    const ticket = gate.begin(originA);
+    gate.invalidate();
+    const loggedOutOrigin = { workspaceId: 'ws-A', sessionKey: exportSessionKey(null) };
+    const counters = { downloads: 0, notices: 0, errors: 0 };
+    simulateOutcome(gate, ticket, loggedOutOrigin, 'success', counters);
+    simulateOutcome(gate, ticket, loggedOutOrigin, 'failure', counters);
+    expect(counters).toEqual({ downloads: 0, notices: 0, errors: 0 });
   });
 });

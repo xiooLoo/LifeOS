@@ -283,3 +283,16 @@ export function createExportGate(): ExportGate {
     },
   };
 }
+
+/**
+ * Final check before an export response may create a Blob, trigger a download
+ * or show a success/failure notice. Late responses whose session, workspace or
+ * request sequence changed are ignored.
+ */
+export function exportOutcomeApplies(
+  gate: ExportGate,
+  ticket: ExportTicket,
+  origin: ExportOrigin,
+): boolean {
+  return gate.isCurrent(ticket, origin);
+}

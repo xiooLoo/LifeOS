@@ -16,7 +16,7 @@
 | P4-09 | 一键本地启动、演示数据与验证 | 已完成（待 Owner 启动验证） | `scripts/dev/start-local.sh`（同步→PG→迁移判定→bootstrap→seed→API+Web）；`scripts/seed-demo.ts`（5 条合成记录 + 1 份合成文档）；`pnpm start:local`；真实首次启动与端到端 HTTP 冒烟通过 |
 | P4-10 | 生产构建与 Docker 本地部署 | 已完成并部署至 `local-dev`（待 Owner 浏览器验证） | `scripts/docker/{build,up,down}.sh` + `container-init.ts` + `init-db.sh`；`infrastructure/compose/`（Compose + 3 个按 digest 固定的 Dockerfile + nginx.conf）；镜像 `lifeos-api:local` / `lifeos-web:local` / `lifeos-db-init:local`；端到端冒烟 27 项、重启幂等与持久化、重置基线通过；服务栈运行于 `127.0.0.1:8080`；报告见 `P4-10_BUILD_DOCKER_DEPLOY.md` |
 | WB-R1 | REVIEW-P4-01 整改（隔离测试、游标分页、一致快照导出、统一权限、幂等/时间精度、readiness、古风水墨 UI、ADR 草案） | 代码与测试完成，待 Owner 审阅（未 build/部署/迁移/提交） | 集成测试隔离守卫（唯一 `lifeos_test_*` 库 + 标记，缺失即中止）；游标分页与时间轴按事件时间；导出 JSONL/Markdown/CSV/元数据+完整性清单（`POST` 确认）；`canAccess`/`canAccessWorkspace` 全链路接入（默认拒绝、DENY 优先、撤销/过期）；幂等键作用域、乱序响应防护、INSTANT/INTERVAL 保留；退出失败不宣称撤销；ready 探测 DB/存储；迁移草案（文档同空间组合外键+预检+回滚，未执行）；ADR-018/019/020 草案；前端古风水墨重做；单元 11 文件/76、集成 9 文件/72 通过；报告见 `WB-R1_REVIEW_REMEDIATION.md` |
-| WB-R1.1 | REVIEW-P4-02 复验整改（导出逐对象 READ+EXPORT、保留卷回滚文档、时间轴固定时区/排序/分组、时间原文保留、迟到导出拦截） | 已完成并提交、重建镜像部署至 `local-dev`（待 Owner 浏览器复验） | P0-A/B、P1-A/B/C 已修复；首跑集成发现 `isTimelineCursor` 旧字段判定已修正；单元 12 文件/91、集成 9 文件/74 通过；WB-R2 设计与 0008/0009 迁移草案（未执行，不计为实现）；报告见 `WB-R1.1_REVIEW_REMEDIATION.md` |
+| WB-R1.1 | REVIEW-P4-02 复验整改（导出逐对象 READ+EXPORT、保留卷回滚文档、时间轴固定时区/排序/分组、时间原文保留、迟到导出拦截） | 已完成并提交、重建镜像部署至 `local-dev`（待 Owner 浏览器复验） | P0-A/B、P1-A/B/C 已修复；首跑集成发现 `isTimelineCursor` 旧字段判定已修正；单元 12 文件/96、集成 9 文件/75 通过（含 P08）；WB-R2 设计与 0008/0009 迁移草案（未执行，不计为实现）；报告见 `WB-R1.1_REVIEW_REMEDIATION.md` |
 ## P4-03-FINAL 实际交付摘要
 
 - 恢复 `packages/storage`（StoragePort 契约 + 逻辑 key 校验）与 `packages/ui`（敏感等级元数据 + `SensitivityBadge.vue`），解决此前只识别 9 个工作空间的问题。

@@ -16,8 +16,8 @@
 
 | 层级 | 目标 | 状态 |
 |---|---|---|
-| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器、隔离守卫、前端行为与 auth store、古历法、时间轴时区与游标 | 已建立并运行（12 文件 / 91 测试） |
-| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问、内容 API、权限策略、游标分页、快照导出、幂等/时间精度、readiness、对象级导出权限与时间轴排序 | 已建立并运行（9 文件 / 74 测试）；`vault`/`memory` 等其他 schema 待开发 |
+| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器、隔离守卫、前端行为与 auth store、古历法、时间轴时区与游标 | 已建立并运行（12 文件 / 96 测试） |
+| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问、内容 API、权限策略、游标分页、快照导出、幂等/时间精度、readiness、对象级导出权限与时间轴排序 | 已建立并运行（9 文件 / 75 测试）；`vault`/`memory` 等其他 schema 待开发 |
 | security | 跨空间越权、附件绕过、Prompt Injection、路径穿越、CSRF、会话撤销 | 已覆盖跨空间/默认拒绝、凭据不可直读、CSRF 与撤销、存储 key 越界与 MIME 内容嗅探；业务接口层已有 CSRF/workspace 隔离/非法载荷测试 |
 | e2e | 收件箱、事件、时间轴、搜索、导出流程 | 待开发（当前由真实 HTTP 冒烟与 Vite 模块编译检查人工验证，未自动化） |
 | recovery | 空白实例恢复、哈希/数量/权限校验 | 待开发 |
@@ -136,9 +136,9 @@
 ```text
 类型检查：pnpm typecheck 通过（11 个工作空间 + tsc -p tsconfig.core.json）
 lint：    pnpm lint 通过（core tsc --noUnusedLocals --noUnusedParameters + prettier 检查全部通过）
-单元测试：Test Files 12 passed (12) | Tests 91 passed (91)（WB-R1.1：+timeline-time 6、permissions +3、frontend-behavior +6）
-集成测试：Test Files 9 passed (9) | Tests 74 passed (74)（隔离库 lifeos_test_*，结束即 drop；含新增 P07、L04）
-合计：     Test Files 21 passed (21) | Tests 165 passed (165)
+单元测试：Test Files 12 passed (12) | Tests 96 passed (96)（WB-R1.1：timeline-time 6、permissions +6、frontend-behavior +8）
+集成测试：Test Files 9 passed (9) | Tests 75 passed (75)（隔离库 lifeos_test_*，结束即 drop；含新增 P07、L04、P08）
+合计：     Test Files 21 passed (21) | Tests 171 passed (171)
 历史（P4-06~P4-09）：单元 8 文件 / 52、集成 5 文件 / 50（在一次性库 lifeos_p404_dev 清表执行，该方式已由隔离库运行器取代）
 Docker 部署：P4-10 端到端冒烟 27 项、重启幂等与持久化、重置基线通过（人工脚本，非 Vitest；WB-R1 未重建镜像）
 ```
@@ -205,5 +205,5 @@ bash scripts/test/run-integration.sh
 - `tests/unit/timeline-time.test.ts`（6）：固定时区 Asia/Shanghai 跨年显示/分组（2025-12-31T16:30Z→2026）、同日不同时刻、YEAR/DAY/INTERVAL/UNKNOWN 分组、元数据时间格式、时间轴游标（有/无排序戳）往返与旧式非法戳拒绝。
 - `tests/unit/permissions.test.ts`（+3）：对象级 DENY EXPORT、DENY READ、工作空间 DENY EXPORT。
 - `tests/unit/frontend-behavior.test.ts`（+6）：六种精度 `rawText` 仅改标题保留；修改日期修复原文；UNKNOWN/结构化显式清空；导出下载门禁 A→B→A、退出/会话替换、空会话。
-- `tests/integration/permissions-api.test.ts` P07（已运行通过）：INBOX/EVENT/DOCUMENT × READ-only/EXPORT-only DENY、工作空间 DENY、被拒原件文件已删除仍导出成功且对象不进入任何格式/清单/计数。
+- `tests/integration/permissions-api.test.ts` P07（已运行通过）：INBOX/EVENT/DOCUMENT × READ-only/EXPORT-only DENY、工作空间 DENY、被拒原件文件已删除仍导出成功且对象不进入任何格式/清单/计数；P08（18:42 已运行通过）：ALLOW/DENY 冲突、过期/撤销 DENY、过期/撤销 WORKSPACE DENY 与撤销后原件导出。
 - `tests/integration/pagination-export.test.ts` L04（已运行通过）：跨年 INSTANT、同日不同时刻、同时间戳、DAY/INSTANT 混排、开放区间与 UNKNOWN 置后、limit=2 多页无漏无重。

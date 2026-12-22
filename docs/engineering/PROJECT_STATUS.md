@@ -39,7 +39,7 @@
   - P1-B：前端时间编辑三态（未触碰/修改/清空），仅改标题保留完整 `LifeEventTime` 与 `rawText`（六种精度）；新增 6 项单测。
   - P1-C：导出绑定会话/空间/请求序号（`createExportGate`），切空间、退出、离页失效并拦截迟到下载与提示；新增 3 项单测。
   - WB-R2 设计与迁移草案已提交（`WB-R2_DESIGN_DRAFT.md`、`WB-R2-0008/0009` 草案，未执行，不计为实现）。
-  - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 12 文件 / 91 测试通过；Owner 批准隔离库窗口后集成测试 9 文件 / 74 测试通过（首跑发现 `isTimelineCursor` 仍判旧字段 `startDate` 致时间轴游标误编码，已修正为 `sortAt` 后全通过；隔离库结束即 drop）。
+  - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 12 文件 / 96 测试通过；Owner 批准隔离库窗口后集成测试 9 文件 / 75 测试通过（含 P08 导出冲突/过期/撤销边界）（首跑发现 `isTimelineCursor` 仍判旧字段 `startDate` 致时间轴游标误编码，已修正为 `sortAt` 后全通过；隔离库结束即 drop）。
   - 里程碑：已获 Owner 批准提交本轮改动、重建三镜像并重启 `lifeos-local` 供浏览器复验。未迁移。
 - **Gate D 状态（P4-06 ~ P4-09）：** 交付报告已提交（`P4-06_TO_P4-09_DELIVERY.md`），待 Owner 启动验证确认。
 - **Gate D 状态（P4-10）：** 交付报告已提交（`P4-10_BUILD_DOCKER_DEPLOY.md`），本地 Docker 服务栈已运行，待 Owner 打开 `http://127.0.0.1:8080` 验证。
