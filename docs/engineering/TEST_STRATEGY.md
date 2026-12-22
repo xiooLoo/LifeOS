@@ -1,12 +1,12 @@
 # 测试策略
 
-**状态：** 单元测试、IAM 数据库集成测试、认证 API 集成测试、`core` 数据访问与内容 API 集成测试已建立并真实运行（2026-12-22）；Docker 部署另经人工端到端冒烟脚本验证；浏览器端到端与恢复层级仍为后续计划。
+**状态：** 单元测试、IAM 数据库集成测试、认证 API 集成测试、`core` 数据访问与内容 API 集成测试已建立并真实运行（2026-12-22）；WB-R1 起集成测试改在每次运行唯一创建的 `lifeos_test_*` 隔离库上执行（缺少隔离标记即中止），并新增权限策略、分页/导出、幂等/时间、readiness 与前端行为测试（见第 8 节）；Docker 部署另经人工端到端冒烟脚本验证（P4-10 历史结果，WB-R1 未重建镜像）；浏览器端到端与恢复层级仍为后续计划。
 
 ## 1. 工具与统一配置
 
 - 测试运行器：Vitest `5.1.2`。
 - 单元测试：根 `vitest.config.ts`，包含 `tests/unit/**/*.test.ts`，命令 `pnpm test`。
-- 集成测试：`vitest.integration.config.ts`，包含 `tests/integration/**/*.test.ts`，命令 `pnpm test:integration`。
+- 集成测试：`vitest.integration.config.ts`，包含 `tests/integration/**/*.test.ts`，命令 `pnpm test:integration`；推荐入口 `bash scripts/test/run-integration.sh`（创建唯一 `lifeos_test_<ts>_<rand>` 库、应用 0001–0006、写入 `public.lifeos_test_guard` 标记、运行结束 drop；要求目标为 `localhost:55432`）。
 - 两个配置均设置 `passWithNoTests: false`，禁止以跳过或空测试掩盖缺失。
 - 类型检查：`pnpm typecheck` 同时检查全部工作空间、`tests/unit`、`tests/integration`、两份 Vitest 配置与 `packages/database/src/pg.d.ts`（根 `tsconfig.core.json`）。
 - 测试只使用合成数据；禁止导入真实人生档案、密钥或生产样本。
@@ -16,8 +16,8 @@
 
 | 层级 | 目标 | 状态 |
 |---|---|---|
-| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器 | 已建立并运行（8 文件 / 52 测试） |
-| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问与内容 API | 已建立并运行（5 文件 / 50 测试）；`vault`/`memory` 等其他 schema 待开发 |
+| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器、隔离守卫、前端行为与 auth store、古历法 | 已建立并运行（11 文件 / 76 测试） |
+| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问、内容 API、权限策略、游标分页、快照导出、幂等/时间精度、readiness | 已建立并运行（9 文件 / 72 测试）；`vault`/`memory` 等其他 schema 待开发 |
 | security | 跨空间越权、附件绕过、Prompt Injection、路径穿越、CSRF、会话撤销 | 已覆盖跨空间/默认拒绝、凭据不可直读、CSRF 与撤销、存储 key 越界与 MIME 内容嗅探；业务接口层已有 CSRF/workspace 隔离/非法载荷测试 |
 | e2e | 收件箱、事件、时间轴、搜索、导出流程 | 待开发（当前由真实 HTTP 冒烟与 Vite 模块编译检查人工验证，未自动化） |
 | recovery | 空白实例恢复、哈希/数量/权限校验 | 待开发 |
@@ -131,32 +131,32 @@
 | K03 | 4 种非法载荷返回 400；通过 `x-lifeos-workspace-id` 切换第二 workspace 实现数据隔离；随机 workspace 返回 403 `WORKSPACE_FORBIDDEN` |
 | K04 | 上传 txt 返回 201（MIME `text/plain; charset=utf-8`、sha256、`currentVersion=1`）；文档列表；下载响应头与字节一致；搜索命中；导出包含记录与文档；审计包含 `DOCUMENT_CREATE`/`DOCUMENT_DOWNLOAD`/`EXPORT_CREATE`；非法 base64 与 `../escape.txt` 文件名返回 400；超过 5 MiB 上限的上传返回 400 `INVALID_REQUEST`（回归：原嵌套量词正则导致 500） |
 
-## 5. 已执行结果（2026-12-22）
+## 5. 已执行结果（2026-12-22，WB-R1 最新）
 
 ```text
-单元测试：Test Files 8 passed (8) | Tests 52 passed (52)
-集成测试：Test Files 5 passed (5) | Tests 50 passed (50)
-合计：     Test Files 13 passed (13) | Tests 102 passed (102)
-类型检查：通过（11 个工作空间 + 测试配置）
-真实启动：PostgreSQL 冷启动 + bootstrap + 演示数据 + API/Web 就绪；HTTP 冒烟全部通过（详见 P4-06_TO_P4-09_DELIVERY.md）
-Docker 部署：端到端冒烟 27 项通过、重启幂等与持久化通过、重置基线通过（人工验证脚本，非 Vitest 自动化；详见 P4-10_BUILD_DOCKER_DEPLOY.md）
+类型检查：pnpm typecheck 通过（11 个工作空间 + tsc -p tsconfig.core.json）
+lint：    pnpm lint 通过（core tsc --noUnusedLocals --noUnusedParameters + prettier 检查全部通过）
+单元测试：Test Files 11 passed (11) | Tests 76 passed (76)
+集成测试：Test Files 9 passed (9)  | Tests 72 passed (72)（隔离库 lifeos_test_*，结束即 drop）
+合计：     Test Files 20 passed (20) | Tests 148 passed (148)
+历史（P4-06~P4-09）：单元 8 文件 / 52、集成 5 文件 / 50（在一次性库 lifeos_p404_dev 清表执行，该方式已由隔离库运行器取代）
+Docker 部署：P4-10 端到端冒烟 27 项、重启幂等与持久化、重置基线通过（人工脚本，非 Vitest；WB-R1 未重建镜像）
 ```
 
 环境：Node v26.15.1、pnpm 12.30.1、Vitest 5.1.2、PostgreSQL 18.7（本机一次性实例）。集成测试运行方式：
 
 ```bash
-set -a; source "$HOME/.cache/lifeos/pg-p404.credentials"; set +a
-pnpm test:integration
+bash scripts/test/run-integration.sh
 ```
 
 ## 6. 待开发事项
 
 - **凭据与登录**：已覆盖 bootstrap 创建凭据、登录/登出/me/workspaces、限流与 CSRF（P4-05）；口令修改/重置、MFA/Passkey、会话轮换与审计落库尚无接口与测试；
 - **bootstrap / seed**：`iam.bootstrap_owner`、`scripts/bootstrap-owner.mjs`、`scripts/seed-demo.ts` 与一键启动脚本已实测；多主体/多空间管理接口尚无自动化测试；
-- **core 与内容 API**：已覆盖约束、RLS、幂等、乐观锁、软删除、文档上传/下载、搜索、导出与审计（P4-06/P4-07）；文档多版本、删除/改名与下载分块尚无接口与测试；
-- `vault`、`memory` 等 schema 的约束、组合外键与 RLS 测试待相应任务实现后补充；
-- **storage**：POSIX 适配器已有 4 项单元测试与 API 级上传/下载测试；与真实对象存储的适配器尚无；
-- **permissions**：其余资源类型（INBOX/DOCUMENT/MEMORY）与真实 API 路由集成后补充接口级测试；
+- **core 与内容 API**：已覆盖约束、RLS、幂等、乐观锁、软删除、文档上传/下载、搜索、分页、导出、审计与统一权限（P4-06/P4-07/WB-R1）；文档多版本、删除/改名与下载分块尚无接口与测试；
+- `vault`、`memory` 等 schema 的约束、组合外键与 RLS 测试待相应任务实现后补充；`document_version` 同空间组合外键仅有待审迁移草案（`docs/engineering/migrations/`），无对应迁移测试；
+- **storage**：POSIX 适配器已有单元测试与 API 级上传/下载/含原件导出校验测试；与真实对象存储的适配器尚无；
+- **permissions**：已通过 `permissions-api.test.ts` 覆盖 INBOX/DOCUMENT/EVENT/AUDIT/EXPORT/WORKSPACE 的接口级默认拒绝、ALLOW、DENY 优先、用途/动作/敏感上限、撤销与过期；`MEMORY` 资源类型待 `memory` schema 实现后补充；
 - **model-gateway**：供应商调用、预算/超时、取消、S2/S3 审批与 S4 阻断尚未实现，不得标记为已覆盖；
 - **apps/worker**：任务处理器与测试待实现；**apps/web**：浏览器端到端自动化测试待建立（当前由模块编译检查、HTTP 冒烟与 Docker 部署冒烟脚本人工验证）；**Docker/部署**：尚无自动化集成到 CI 的镜像构建与部署测试。
 
@@ -166,6 +166,35 @@ pnpm test:integration
 - 不写 `skip`、`todo` 或 `passWithNoTests` 掩盖缺失；未运行必须在报告中写“未运行”。
 - 单元测试不得连接数据库；集成测试仅可连接已批准的本地开发实例，且每例前后清理合成夹具。
 - 涉及 NestJS 装饰器的集成测试由 `vitest.integration.config.ts` 的 `esbuild.tsconfigRaw.experimentalDecorators` 编译；不需要装饰器的测试不额外改动。
-- API 集成测试使用 `createApiApp(authOptions, coreOptions?)` + Fastify `inject`，不得监听端口或连接外部网络；每个用例前后清空 `iam.*` 与 `core.*`（`afterEach` 也清空，保证测试结束后一次性库为空，不影响本地首次启动）；文档上传使用 `mkdtemp` 临时存储目录并在 `afterAll` 清理。
+- API 集成测试使用 `createApiApp(authOptions, coreOptions?)` + Fastify `inject`，不得监听端口或连接外部网络；清理必须经 `resetTestDatabase`（校验 `lifeos_test_guard` 标记后才执行），运行器结束即 drop 隔离库，不得连接 `lifeos_p404_dev` 或 Docker 库清表；文档上传使用 `mkdtemp` 临时存储目录并在 `afterAll` 清理。
 - 错误断言应校验 PostgreSQL SQLSTATE；一个事务内不得连续执行多个预期失败语句（会进入 aborted 状态）。
 - 测试类型通过 `tsconfig.core.json` 检查；禁止无说明的 `any`。
+
+## 8. WB-R1 新增测试覆盖（REVIEW-P4-01）
+
+### 8.1 隔离与守卫
+
+- `scripts/test/run-integration.mjs`：只接受 `localhost:55432`；每次新建唯一 `lifeos_test_<ts>_<rand>` 库，应用正式迁移 0001–0006 后写入 `public.lifeos_test_guard` 标记；结束后 drop（`LIFEOS_TEST_KEEP_DB=1` 时保留供调试，结束后需手动清理）；绝不读取或连接 `lifeos_p404_dev`/Docker 库。
+- `tests/integration/helpers/test-db-guard.ts`：`resetTestDatabase` 在任何 DELETE 前调用 `assertIsolatedTestDatabase`（库名前缀 `lifeos_test_`、guard 行存在、必要角色）；缺失即抛 `UnsafeTestDatabaseError`。
+- `tests/unit/test-db-guard.test.ts`（6）：标记缺失/库名不符/角色不符拒绝，模拟连接误指演示库时零写入（断言未执行 SQL），合法隔离库放行。
+
+### 8.2 单元测试（新增 2 文件 / 18 测试）
+
+- `tests/unit/frontend-behavior.test.ts`（14）：`createRequestGate` 乱序完成只接受最新、切空间旧票据失效；`createIdempotencyScope` 同载荷复用键、载荷变化换键、响应丢失重试同键、结算后换键、409 后换键；`entryDateForInput`/`buildEntryEditPayload` 对 YEAR/MONTH/DAY/UNKNOWN/INSTANT/INTERVAL 往返与仅改标题保留结构化时间（并验证 7 种非法时间被解析器拒绝）；`needsSensitivityConfirm` 与 `decideLogoutFailure`；`almanac` 中文数字/序数日期与 12 个月的节气。
+- `tests/unit/auth-store.test.ts`（4）：退出成功清除会话并返回成功消息；500/网络错误保留会话且不宣称撤销；401 清除本地会话并给出失效提示。
+
+### 8.3 集成测试（新增 4 文件 / 22 测试）
+
+| 文件 | 用例 | 覆盖内容 |
+|---|---|---|
+| `permissions-api.test.ts` | P01–P06（6） | 无 grant 默认拒绝（列表/详情/写/下载/搜索/统计/审计/导出）；显式 ALLOW 按对象与敏感上限；非 Owner 仅 READ，UPDATE/EXPORT 仍拒；DENY 优先；用途/资源类型/动作不匹配拒绝；grant 撤销/过期、成员撤销 403、会话撤销 401；WORKSPACE READ 审计授权；非 Owner 下载审计 RLS fail-closed 403（Owner 200） |
+| `pagination-export.test.ts` | L01–L03（3） | 0/100/101/200/201/500/501/1001 条记录、资料、归档时间轴、搜索双流在相同微秒时间戳下分页无漏无重、总数正确；时间轴按事件时间 `start_date` 排序；非法/错类型/错关键词游标 400 `INVALID_CURSOR` |
+| `pagination-export.test.ts` | E01–E04（4） | 501 条元数据导出完整性清单与校验和；含原件导出校验、篡改/缺失原件 500 `EXPORT_FAILED` 且无返回数据、不写审计；元数据导出不受原件缺失影响；空空间导出；0..1001 边界数量导出计数与文件数一致 |
+| `idempotency-time.test.ts` | R01–R06（6） | 同键同载荷重放同记录、同键不同载荷 409、删除后重放不复活且新键可建、空间隔离；INSTANT/INTERVAL 保存与仅改标题保留；非法结构化时间 400 且无写入 |
+| `health.test.ts` | H01–H03（3） | live/ready 正常 200；数据库断开 503（`database:'unavailable'`）；存储目录不可用或未配置 503（`storage:'unavailable'`），live 不受影响 |
+
+### 8.4 未运行测试
+
+- 浏览器端到端/视觉回归（未构建、未部署、未启动新服务）；
+- 迁移草案预检/迁移/回滚（草案未审阅，未对任何库执行）；
+- Excel/归档/ZIP、备份恢复、Worker Job/Outbox、AI 网关相关测试（待后续轮次实现）。

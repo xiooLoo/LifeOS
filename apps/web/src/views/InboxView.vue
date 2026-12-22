@@ -1,35 +1,80 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import type { EntrySummary } from '../../../../packages/contracts/src/index.ts';
+import type { EntrySummary, LifeEventTime } from '../../../../packages/contracts/src/index.ts';
 import { ApiError, archiveEntry, deleteEntry, fetchEntries, updateEntry } from '../api';
-import { entryDateForInput, formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
+import {
+  buildEntryEditPayload,
+  createRequestGate,
+  entryDateForInput,
+  needsSensitivityConfirm,
+} from '../behavior';
+import { formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
 import { useAuthStore } from '../stores/auth';
 import { useUiStore } from '../stores/ui';
 
+const PAGE_SIZE = 10;
+
 const auth = useAuthStore();
 const ui = useUiStore();
+const gate = createRequestGate();
+let lastWorkspaceId = auth.activeWorkspaceId;
+
 const entries = ref<EntrySummary[]>([]);
+const nextCursor = ref<string | null>(null);
+const total = ref(0);
 const loading = ref(true);
+const loadingMore = ref(false);
 const error = ref('');
 const busyId = ref('');
 
 const editing = ref<EntrySummary | null>(null);
 const editTitle = ref('');
 const editBody = ref('');
-const editDate = ref('');
+const editDateText = ref('');
+const editStructuredTime = ref<LifeEventTime | null>(null);
 const editSensitivity = ref<1 | 2 | 3>(2);
 const editError = ref('');
 const saving = ref(false);
 
-async function load(): Promise<void> {
-  loading.value = true;
-  error.value = '';
+async function load(reset: boolean): Promise<void> {
+  const workspaceId = auth.activeWorkspaceId;
+  const cursor = reset ? undefined : (nextCursor.value ?? undefined);
+  if (!reset && cursor === undefined) {
+    return;
+  }
+  const ticket = gate.begin(workspaceId);
+  if (reset) {
+    loading.value = true;
+    error.value = '';
+    entries.value = [];
+    nextCursor.value = null;
+    total.value = 0;
+  } else {
+    loadingMore.value = true;
+    error.value = '';
+  }
   try {
-    entries.value = await fetchEntries({ status: 'INBOX' });
+    const page = await fetchEntries({
+      status: 'INBOX',
+      limit: PAGE_SIZE,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    if (!gate.isCurrent(ticket, auth.activeWorkspaceId)) {
+      return;
+    }
+    entries.value = reset ? page.items : [...entries.value, ...page.items];
+    nextCursor.value = page.nextCursor;
+    total.value = page.total;
   } catch (caught) {
+    if (!gate.isCurrent(ticket, auth.activeWorkspaceId)) {
+      return;
+    }
     error.value = caught instanceof ApiError ? caught.message : '加载收件箱失败。';
   } finally {
-    loading.value = false;
+    if (gate.isCurrent(ticket, auth.activeWorkspaceId)) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
@@ -37,8 +82,17 @@ function openEdit(entry: EntrySummary): void {
   editing.value = entry;
   editTitle.value = entry.title;
   editBody.value = entry.body;
-  editDate.value = entryDateForInput(entry.time);
-  editSensitivity.value = entry.sensitivity === 1 || entry.sensitivity === 3 ? entry.sensitivity : 2;
+  // Preserves INSTANT / INTERVAL values verbatim for the round-trip.
+  const dateValue = entryDateForInput(entry.time);
+  if (typeof dateValue === 'string') {
+    editDateText.value = dateValue;
+    editStructuredTime.value = null;
+  } else {
+    editDateText.value = '';
+    editStructuredTime.value = dateValue;
+  }
+  editSensitivity.value =
+    entry.sensitivity === 1 || entry.sensitivity === 3 ? entry.sensitivity : 2;
   editError.value = '';
 }
 
@@ -46,31 +100,45 @@ function closeEdit(): void {
   editing.value = null;
 }
 
+function clearStructuredTime(): void {
+  editStructuredTime.value = null;
+  editDateText.value = '';
+}
+
+function timeLabel(time: LifeEventTime | null): string {
+  return time === null ? '' : formatEntryTime(time);
+}
+
 async function saveEdit(): Promise<void> {
   const current = editing.value;
-  if (current === null) return;
+  if (current === null) {
+    return;
+  }
   if (editTitle.value.trim() === '') {
     editError.value = '标题不能为空。';
     return;
   }
-  if (editSensitivity.value < current.sensitivity) {
+  if (needsSensitivityConfirm(current.sensitivity, editSensitivity.value)) {
     const confirmed = window.confirm('确认降低此记录的敏感等级？');
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
   }
   saving.value = true;
   editError.value = '';
   try {
-    await updateEntry(current.id, {
-      version: current.version,
-      title: editTitle.value,
-      body: editBody.value,
-      date: editDate.value,
-      sensitivity: editSensitivity.value,
-    });
+    await updateEntry(
+      current.id,
+      buildEntryEditPayload(current, {
+        title: editTitle.value,
+        body: editBody.value,
+        date: editStructuredTime.value ?? editDateText.value,
+        sensitivity: editSensitivity.value,
+      }),
+    );
     editing.value = null;
     ui.notify('修改已保存。');
     ui.bumpData();
-    await load();
   } catch (caught) {
     editError.value = caught instanceof ApiError ? caught.message : '保存失败，请稍后再试。';
   } finally {
@@ -84,10 +152,9 @@ async function archive(entry: EntrySummary): Promise<void> {
     await archiveEntry(entry.id, entry.version);
     ui.notify('已归档到生命时间轴。');
     ui.bumpData();
-    await load();
   } catch (caught) {
     error.value = caught instanceof ApiError ? caught.message : '归档失败。';
-    await load();
+    await load(true);
   } finally {
     busyId.value = '';
   }
@@ -95,29 +162,41 @@ async function archive(entry: EntrySummary): Promise<void> {
 
 async function remove(entry: EntrySummary): Promise<void> {
   const confirmed = window.confirm('删除这条记录？删除后不会显示在收件箱与时间轴中。');
-  if (!confirmed) return;
+  if (!confirmed) {
+    return;
+  }
   busyId.value = entry.id;
   try {
     await deleteEntry(entry.id, entry.version);
     ui.notify('已删除。');
     ui.bumpData();
-    await load();
   } catch (caught) {
     error.value = caught instanceof ApiError ? caught.message : '删除失败。';
-    await load();
+    await load(true);
   } finally {
     busyId.value = '';
   }
 }
 
 onMounted(() => {
-  void load();
+  lastWorkspaceId = auth.activeWorkspaceId;
+  void load(true);
 });
 
 watch(
-  () => [ui.dataVersion, auth.activeWorkspaceId],
+  () => [ui.dataVersion, auth.activeWorkspaceId] as const,
   () => {
-    void load();
+    if (auth.activeWorkspaceId !== lastWorkspaceId) {
+      lastWorkspaceId = auth.activeWorkspaceId;
+      gate.invalidate();
+      entries.value = [];
+      nextCursor.value = null;
+      total.value = 0;
+      editing.value = null;
+      error.value = '';
+      busyId.value = '';
+    }
+    void load(true);
   },
 );
 </script>
@@ -126,17 +205,24 @@ watch(
   <div class="page-stack">
     <header class="page-head">
       <div>
-        <p class="eyebrow">UNIFIED INBOX</p>
+        <p class="eyebrow">卷一 · 待理 · 统一收件箱</p>
         <h1>统一收件箱</h1>
-        <p class="page-desc">先记下来，再慢慢整理。确认归档后，记录会进入生命时间轴。</p>
+        <p class="page-desc">
+          先把想到的、遇到的都放进来，不必急着分类。确认归档之后，它才会进入生命时间轴。
+        </p>
       </div>
       <button class="btn primary" type="button" @click="ui.openCapture()">＋ 快速记录</button>
     </header>
 
     <p v-if="error" class="alert error" role="alert">{{ error }}</p>
 
-    <p v-if="loading" class="muted">正在加载收件箱…</p>
-    <div v-else-if="entries.length === 0" class="empty-state panel">
+    <p class="list-summary">
+      收件箱共 <strong>{{ total }}</strong> 条 · 已展开 {{ entries.length }} 条
+    </p>
+
+    <p v-if="loading && entries.length === 0" class="muted">正在翻阅收件箱…</p>
+    <div v-else-if="entries.length === 0 && !loading" class="empty-state panel">
+      <span class="empty-seal" aria-hidden="true">空</span>
       <p>收件箱是空的。无论多小的片段，都可以先放进来。</p>
       <button class="btn primary" type="button" @click="ui.openCapture()">记录一件事</button>
     </div>
@@ -149,7 +235,7 @@ watch(
             <span class="chip soft">{{ sensitivityLabel(entry.sensitivity) }}</span>
             <span class="chip soft">待整理</span>
           </div>
-          <span class="version-tag">v{{ entry.version }}</span>
+          <span class="version-tag">第 {{ entry.version }} 稿</span>
         </header>
         <h2>{{ entry.title }}</h2>
         <p v-if="entry.body !== ''" class="entry-body">{{ entry.body }}</p>
@@ -178,12 +264,21 @@ watch(
       </article>
     </section>
 
+    <div v-if="nextCursor !== null" class="load-more">
+      <button class="btn ghost" type="button" :disabled="loadingMore" @click="load(false)">
+        {{ loadingMore ? '正在展开…' : '展开更多 ↓' }}
+      </button>
+    </div>
+    <p v-else-if="entries.length > 0 && !loading" class="list-end">
+      — 已至卷末，共 {{ total }} 条 —
+    </p>
+
     <div v-if="editing" class="dialog-backdrop" @click.self="closeEdit()">
       <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title">
         <header class="dialog-head">
           <div>
-            <p class="eyebrow">EDIT ENTRY</p>
-            <h2 id="edit-title">编辑记录</h2>
+            <p class="eyebrow">修订 · 编辑记录</p>
+            <h2 id="edit-title">修订这一笔</h2>
           </div>
           <button class="icon-btn" type="button" aria-label="关闭" @click="closeEdit()">×</button>
         </header>
@@ -197,10 +292,25 @@ watch(
             <textarea v-model="editBody" rows="5" maxlength="10000" />
           </label>
           <div class="form-row">
-            <label class="field">
+            <div class="field">
               <span>发生时间</span>
-              <input v-model="editDate" placeholder="2026 / 2026-03 / 2026-03-21，未知可留空" />
-            </label>
+              <template v-if="editStructuredTime === null">
+                <input
+                  v-model="editDateText"
+                  placeholder="2026 / 2026-03 / 2026-03-21，未知可留空"
+                />
+              </template>
+              <template v-else>
+                <p class="preserve-time">
+                  精确时间「{{
+                    timeLabel(editStructuredTime)
+                  }}」将原样保留，只改标题也不会丢失精度。
+                </p>
+                <button class="btn ghost small" type="button" @click="clearStructuredTime">
+                  改为手动填写时间
+                </button>
+              </template>
+            </div>
             <label class="field">
               <span>敏感等级</span>
               <select v-model.number="editSensitivity">

@@ -15,6 +15,7 @@
 | P4-08 | Web 前端接入真实 API | 已完成（待 Owner 启动验证） | 登录页 + 应用外壳 + 生命首页/收件箱/时间轴/全局搜索/资料库/我的；Vite `/api` 代理；vue-tsc 通过；经 Vite 模块编译检查与真实 HTTP 冒烟验证 |
 | P4-09 | 一键本地启动、演示数据与验证 | 已完成（待 Owner 启动验证） | `scripts/dev/start-local.sh`（同步→PG→迁移判定→bootstrap→seed→API+Web）；`scripts/seed-demo.ts`（5 条合成记录 + 1 份合成文档）；`pnpm start:local`；真实首次启动与端到端 HTTP 冒烟通过 |
 | P4-10 | 生产构建与 Docker 本地部署 | 已完成并部署至 `local-dev`（待 Owner 浏览器验证） | `scripts/docker/{build,up,down}.sh` + `container-init.ts` + `init-db.sh`；`infrastructure/compose/`（Compose + 3 个按 digest 固定的 Dockerfile + nginx.conf）；镜像 `lifeos-api:local` / `lifeos-web:local` / `lifeos-db-init:local`；端到端冒烟 27 项、重启幂等与持久化、重置基线通过；服务栈运行于 `127.0.0.1:8080`；报告见 `P4-10_BUILD_DOCKER_DEPLOY.md` |
+| WB-R1 | REVIEW-P4-01 整改（隔离测试、游标分页、一致快照导出、统一权限、幂等/时间精度、readiness、古风水墨 UI、ADR 草案） | 代码与测试完成，待 Owner 审阅（未 build/部署/迁移/提交） | 集成测试隔离守卫（唯一 `lifeos_test_*` 库 + 标记，缺失即中止）；游标分页与时间轴按事件时间；导出 JSONL/Markdown/CSV/元数据+完整性清单（`POST` 确认）；`canAccess`/`canAccessWorkspace` 全链路接入（默认拒绝、DENY 优先、撤销/过期）；幂等键作用域、乱序响应防护、INSTANT/INTERVAL 保留；退出失败不宣称撤销；ready 探测 DB/存储；迁移草案（文档同空间组合外键+预检+回滚，未执行）；ADR-018/019/020 草案；前端古风水墨重做；单元 11 文件/76、集成 9 文件/72 通过；报告见 `WB-R1_REVIEW_REMEDIATION.md` |
 
 ## P4-03-FINAL 实际交付摘要
 
@@ -82,3 +83,11 @@
 - **缺陷修复**：base64 校验正则由嵌套量词改为线性正则并对超限长度预检（原 6 MiB 上传触发 V8 栈溢出返回 500 现返回 400，K04 增加回归断言）；`main.ts` 改为顶层调用 `bootstrap().catch(...)`；PostgreSQL 18 数据卷路径；macOS bash 3.2 `${VAR}` 边界。
 - **验证**：`devbridge.sh check` 通过；单元 8 文件 / 52、集成 5 文件 / 50 通过；Docker 部署端到端冒烟 27 项全部通过；`down`→`up` 重启后数据持久且初始化幂等（already exists / already has data）；`down --reset`→`up` 恢复干净演示基线（bootstrap + seed 5 条记录 / 1 份文档，dashboard 2/3/1）；三容器 healthy。报告见 `docs/engineering/P4-10_BUILD_DOCKER_DEPLOY.md`。
 - **限制**：未部署 `nas-prod`；无 TLS/HTTPS；单实例；无备份恢复与监控；镜像构建依赖本机 runtime 的 `node_modules` 与本机 Docker 守护进程；未 Git commit/push。
+
+## WB-R1 审查整改（REVIEW-P4-01）
+
+- **依据**：`LifeOS-Review-1e3ca9e.md` 第五节 WB-R1；交付报告 `WB-R1_REVIEW_REMEDIATION.md`；任务列表 #25–#30。
+- **改动范围**：测试隔离守卫与 lint；`apps/api` 权限策略全链路、稳定游标、一致快照导出与清单、幂等/时间校验、动态 readiness；`packages/database` `grant.actions::text[]` 修复与 keyset 查询；`packages/contracts` 分页/导出类型；`apps/web` 古风水墨 UI 重做与新行为逻辑；新增 6 个测试文件与迁移/ADR 草案。
+- **验证**：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；`pnpm test` 单元 11 文件 / 76；`bash scripts/test/run-integration.sh` 集成 9 文件 / 72（隔离库，结束 drop）。
+- **未执行**：build、Docker 重建/部署、浏览器 E2E/视觉验证、迁移草案执行、演示库操作、Git commit/push。
+- **待 Owner 决策**：提交；预检与迁移审阅；重建镜像并在浏览器验证；ADR-018/019/020 确认。

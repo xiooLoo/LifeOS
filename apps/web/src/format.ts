@@ -87,19 +87,6 @@ export function actionLabel(action: string): string {
   return labels[action] ?? action;
 }
 
-export function entryDateForInput(time: LifeEventTime): string {
-  switch (time.precision) {
-    case 'YEAR':
-      return time.startDate.slice(0, 4);
-    case 'MONTH':
-      return time.startDate.slice(0, 7);
-    case 'DAY':
-      return time.startDate;
-    default:
-      return '';
-  }
-}
-
 export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

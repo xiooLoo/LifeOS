@@ -2,7 +2,7 @@
 
 **更新日期：** 2026-12-22
 **分支：** `dev`
-**版本：** `0.1.0`（P4-03-FINAL 工程基础设施 + P4-04 IAM 数据库内核 + P4-05 认证内核 + P4-06~P4-09 内容内核/业务 API/Web/本地启动 + P4-10 生产构建/Docker 本地部署）
+**版本：** `0.1.0`（P4-03-FINAL 工程基础设施 + P4-04 IAM 数据库内核 + P4-05 认证内核 + P4-06~P4-09 内容内核/业务 API/Web/本地启动 + P4-10 生产构建/Docker 本地部署 + WB-R1 审查整改/游标分页/统一权限/古风水墨 UI 重做，代码与测试完成待审阅，未重建镜像）
 **唯一规范源码：** 极空间 NAS 挂载目录 `.../LifeOS系统/LifeOS_App`
 **Mac 运行镜像：** `$HOME/.cache/lifeos/runtime`
 
@@ -25,15 +25,23 @@
   - 验证：Docker 部署端到端冒烟 27 项全部通过（静态页/CSP/缓存头/SPA 回退/健康检查/登录 Cookie/CSRF/幂等创建/乐观锁编辑/归档/搜索/上传/下载/超限 400/导出/审计/登出）；`down` 后 `up` 重启验证数据持久化与初始化幂等；`down --reset` 后 `up` 恢复干净演示基线；三个容器 healthy，`lifeos-local-web` 监听 `127.0.0.1:8080`。
   - 修复：PostgreSQL 18 镜像数据卷挂载路径（`/var/lib/postgresql`）；`container-init` 改打包为 CJS 解决 `pg` 动态 require 内置模块失败；文档上传 base64 校验正则由嵌套量词改为线性正则并增加长度预检（修复 6 MiB 超限上传触发栈溢出返回 500 的问题，集成测试 K04 增加回归断言）；macOS bash 3.2 全角字符紧邻变量名导致的 `unbound variable`。
   - 未部署 `nas-prod`；未执行 Git commit/push；未修改 NAS 服务或其他容器。
+- **WB-R1 审查整改（REVIEW-P4-01，`WB-R1_REVIEW_REMEDIATION.md`）**：
+  - 测试隔离：新增 `scripts/test/run-integration.{sh,mjs}` 与 `tests/integration/helpers/test-db-guard.ts`（每次唯一 `lifeos_test_*` 库 + `lifeos_test_guard` 标记，缺失标记在任何写入前中止）；修复 lint 与严格类型检查。
+  - 分页与导出：`apps/api/src/core/cursor.ts` 稳定游标（记录/资料/时间轴/搜索双流），时间轴按事件时间 `start_date` 排序分页；`export-format.ts` 在 REPEATABLE READ 快照上分批全量导出 JSONL/Markdown/CSV/元数据 JSON + 完整性清单（`manifest`、SHA-256），失败返回 500 `EXPORT_FAILED` 且不返回成功文件；`POST /export` 需 `{confirmed:true}`。
+  - 统一权限：`@lifeos/permissions` 的 `canAccess`/`canAccessWorkspace` 接入条目、资料、搜索、统计、审计、下载与导出（对象/动作/用途/敏感上限/DENY 优先/撤销/过期，默认拒绝）；修复 `iam.action[]` 枚举数组读取（`actions::text[]`）；非 Owner 下载审计遇 RLS 42501 时 fail-closed 返回 403。迁移草案（`docs/engineering/migrations/`）：文档同空间组合外键、只读预检、回滚，均未执行。
+  - 幂等与前端行为：`apps/web/src/behavior.ts` 幂等作用域、请求序号 + 空间校验、时间精度往返、敏感降级确认、退出失败不宣称会话已撤销；readiness 实测 DB 与存储（失败 503）；`docs/engineering/adr/` 提交 ADR-018/019/020 草案。
+  - UI：古风水墨风格全面重做（宣纸/墨/朱砂/青黛、印章、远山、节气诗词、三卷导航），7 个视图与 2 个组件重写；未在真实浏览器验证，未重建 Docker 镜像。
+  - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 11 文件 / 76 测试通过；集成 9 文件 / 72 测试通过（隔离库，结束即 drop）。
 - **Gate D 状态（P4-06 ~ P4-09）：** 交付报告已提交（`P4-06_TO_P4-09_DELIVERY.md`），待 Owner 启动验证确认。
 - **Gate D 状态（P4-10）：** 交付报告已提交（`P4-10_BUILD_DOCKER_DEPLOY.md`），本地 Docker 服务栈已运行，待 Owner 打开 `http://127.0.0.1:8080` 验证。
+- **WB-R1 状态：** 整改报告与 ADR 草案已提交（`WB-R1_REVIEW_REMEDIATION.md`、`docs/engineering/adr/`），待 Owner 审阅；未 build、未部署、未迁移、未 Git commit/push。Docker `lifeos-local` 当前仍运行 P4-10 镜像（不含 WB-R1 新 API/新 UI）。
 
 ## 2. 工作空间清单（11 个）
 
 | 工作空间 | 名称 | 现状 | 类型检查 |
 |---|---|---|---|
-| `apps/web` | `@lifeos/web` | Vue 3 + Pinia + vue-router；真实 API 接入（登录、首页、收件箱、时间轴、搜索、资料库、我的） | 通过（vue-tsc） |
-| `apps/api` | `@lifeos/api` | NestJS 模块化单体：健康检查 + 认证模块 + 内容模块（`core/*`：配置、守卫、校验、映射、服务、控制器） | 通过（tsc） |
+| `apps/web` | `@lifeos/web` | Vue 3 + Pinia + vue-router；真实 API 接入；古风水墨 UI 重做（宣纸/墨/朱砂、印章、远山、节气诗词、三卷导航）；游标“加载更多”、导出确认、重试幂等、乱序响应防护 | 通过（vue-tsc） |
+| `apps/api` | `@lifeos/api` | NestJS 模块化单体：健康检查（live/ready 实测 DB 与存储）+ 认证模块 + 内容模块（统一权限策略、游标分页、一致快照导出与清单、幂等/乐观锁） | 通过（tsc） |
 | `apps/worker` | `@lifeos/worker` | Worker 进程壳，无任务处理器 | 通过（tsc） |
 | `packages/contracts` | `@lifeos/contracts` | 共享 API/领域契约（`LifeEventTime`、敏感等级、`EntrySummary`、`DocumentSummary`、`AuditEvent`、`DashboardSummary`、`SearchResult`、`ExportBundle` 等） | 通过 |
 | `packages/domain` | `@lifeos/domain` | 时间精度领域规则 `calendarTime` 与类型 | 通过 |
@@ -77,32 +85,41 @@
 | `tests/unit/credential.test.ts` | Argon2id PHC、哈希/校验、会话 token、CSRF 派生、恒定时间比较 | 通过 |
 | `tests/unit/cookie.test.ts` | Cookie 解析与序列化属性 | 通过 |
 | `tests/unit/login-rate-limiter.test.ts` | 失败计数、窗口重置、限流与 `Retry-After` | 通过 |
+| `tests/unit/test-db-guard.test.ts` | 隔离库前缀/标记/角色校验、误指演示库零写入、无标记拒绝 | 通过（6） |
+| `tests/unit/frontend-behavior.test.ts` | 请求序号/空间校验、幂等作用域（响应丢失重试/载荷变化/删除重放）、时间精度往返、敏感降级确认、退出失败判定、历法中文日期与节气 | 通过（14） |
+| `tests/unit/auth-store.test.ts` | 退出成功/5xx 保留会话/网络错误/401 清除本地会话且不宣称服务端撤销 | 通过（4） |
 | `tests/integration/iam.test.ts` | T01–T12：IAM 对象、RLS、隔离、权限边界、约束、会话边界、触发器 | 通过（17/17） |
 | `tests/integration/auth.test.ts` | A01–A06：凭据表与认证函数、bootstrap 原子性、应用角色拒绝、默认/列表 workspace | 通过（11/11） |
 | `tests/integration/auth-api.test.ts` | H01–H10：认证 HTTP 端点、限流、会话生命周期、CSRF 登出、健康检查 | 通过（14/14） |
 | `tests/integration/core.test.ts` | C01–C04：core 对象与权限、无上下文拒绝与跨空间隔离、无 DELETE/审计 append-only、entry 幂等/乐观锁/归档/软删除与 document/audit 数据访问 | 通过（4/4） |
 | `tests/integration/core-api.test.ts` | K01–K04：认证与 CSRF、幂等创建、时间映射、编辑/归档/删除与 409、审计、非法载荷 400、跨空间隔离 403、文档上传/下载/搜索/导出、超限上传（5 MiB+1）返回 400 `INVALID_REQUEST` | 通过（4/4） |
+| `tests/integration/permissions-api.test.ts` | P01–P06：无 grant 默认拒绝；显式 ALLOW 对象/敏感上限；DENY 优先；用途/资源类型/动作不匹配；撤销/过期/成员撤销/会话撤销；审计与导出授权；非 Owner 下载审计 fail-closed 403 | 通过（6/6） |
+| `tests/integration/pagination-export.test.ts` | L01–L03：0/100/101/200/201/500/501/1001 条与相同微秒时间戳分页无漏无重、时间轴按事件时间、搜索双流、游标类型/查询校验；E01–E04：501 条全量导出、含原件校验与篡改/缺失失败 500 不返回文件、空空间、边界数量导出 | 通过（7/7） |
+| `tests/integration/idempotency-time.test.ts` | R01–R06：同键重放/不同载荷 409/删除重放不复活/空间隔离、INSTANT 与 INTERVAL 往返与仅改标题、非法时间 400 | 通过（6/6） |
+| `tests/integration/health.test.ts` | H01–H03：live/ready 正常、DB 不可用 503、存储不可用/未配置 503 | 通过（3/3） |
 
-执行结果：单元 8 文件 / 52 测试通过；集成 5 文件 / 50 测试通过；合计 102 测试通过（Vitest 5.1.2，Node 26.15.1，PostgreSQL 18.7）。`passWithNoTests` 为 `false`。集成测试每个用例后清空一次性库（`iam.*` 与 `core.*`），运行结束后不留夹具。Docker 部署另经人工端到端冒烟脚本验证（27 项，见 `P4-10_BUILD_DOCKER_DEPLOY.md`），不属于 Vitest 自动化测试。
+执行结果（WB-R1 实跑，2026-12-22）：单元 11 文件 / 76 测试通过；集成 9 文件 / 72 测试通过（在 `lifeos_test_*` 隔离库执行，运行结束即 drop，未触碰 `lifeos_p404_dev` 与 Docker 卷）；合计 148 项通过（Vitest 5.1.2，Node 26.15.1，PostgreSQL 18.7）。`pnpm typecheck`（11 工作空间 + core tsc）与 `pnpm lint` 通过。`passWithNoTests` 为 `false`。Docker 部署冒烟 27 项为 P4-10 历史结果（人工脚本，非自动化），本轮未重建镜像。
 
 ## 5. 尚未实现 / 待开发事项
 
 - 文档仅支持单版本上传（`current_version=1`）；新版本追加、文档删除/改名、下载流式分块尚未实现；
-- 导出为记录与文档元数据 JSON，不含二进制附件打包/归档下载；
+- 导出为同步 HTTP 响应（JSON 含记录、资料元数据、清单与可选原件 base64；另附 JSONL/Markdown/CSV 文本），不含归档压缩包、独立文件下载或异步导出任务；备份恢复（一致性备份、空白恢复演练）仍缺失；
 - 搜索为标题/正文/文件名子串匹配，未引入全文索引或向量检索；
+- 统一权限策略已接入业务读写/搜索/下载/导出/审计；`document_version` 同空间组合外键仅有待审草案（`docs/engineering/migrations/`），尚未执行；`ops` 任务/Outbox 仅有 ADR-020 草案；
 - 口令修改/重置、MFA、会话轮换、审计写入独立存储与分布式限流尚未实现（见 `P4-05_GATE_D_REPORT.md`）；
 - Worker 任务队列/Outbox 尚未实现；
 - ModelGateway 供应商实现与 AI 外传策略/审批流程尚未实现（当前 Web 标注“AI 已关闭”）；
-- 端到端浏览器自动化测试、恢复类测试尚未建立（当前以集成测试 + 真实 HTTP 冒烟 + Docker 部署人工冒烟脚本验证）；
+- 端到端浏览器自动化测试、恢复类测试尚未建立（当前以集成测试 + 真实 HTTP 冒烟 + Docker 部署人工冒烟脚本验证）；WB-R1 古风水墨 UI 与新增前端逻辑未经真实浏览器验证（未构建、未重启服务）；
 - 旧 `apps/web/src/archive.ts` 仍保留但不再被路由页面引用；
+- `apps/api` 新增 `@lifeos/permissions` 工作空间链接（`pnpm-lock.yaml` 手工追加，已由 `pnpm install --frozen-lockfile` 验证），无新增外部 npm 依赖；
 - `packages/database/drizzle.config.ts` 需要 `DATABASE_URL`，未运行任何 Drizzle 命令；
 - Docker 部署目前仅覆盖 `local-dev`（本机）：`nas-prod` 部署与 `nas-prod` 层配置（HTTPS/TLS 终止、反向代理、外部化凭据管理、资源限额）需 Owner 另行批准；
 - 容器镜像构建依赖本机 runtime 的 `node_modules`（`esbuild`、`vite`）与 `docker build`，尚无 CI 多阶段构建与镜像签名/扫描；无自动备份恢复、监控告警与集中日志；
-- 工作树改动尚未提交，等待 Owner 审阅与提交决策。
+- 工作树改动尚未提交，等待 Owner 审阅与提交决策（含 WB-R1 后端/前端/测试/文档改动，见 `WB-R1_REVIEW_REMEDIATION.md`）。
 
 ## 6. 当前运行状态与后续
 
-**当前运行状态（Docker 本地部署，P4-10）：** Compose 项目 `lifeos-local` 保持运行，`http://127.0.0.1:8080` 提供 Web 与 `/api` 反向代理；`lifeos-local-web`、`lifeos-local-api`、`lifeos-local-db` 三个容器 healthy；`lifeos-local-db-init` 与 `lifeos-local-api-init` 已执行完成（exit 0）。数据库为干净演示基线：Owner `owner` / `lifeos-local-demo-2026`，工作空间“个人空间”，5 条合成记录（2 条收件箱、3 条时间轴）与 1 份合成文档。启动/停止/重置命令：`pnpm docker:up`、`pnpm docker:down`、`pnpm docker:down -- --reset`（详见 `README.md` 与 `infrastructure/compose/README.md`）。
+**当前运行状态（Docker 本地部署，P4-10；不含 WB-R1 改动）：** Compose 项目 `lifeos-local` 保持运行，`http://127.0.0.1:8080` 提供 Web 与 `/api` 反向代理；`lifeos-local-web`、`lifeos-local-api`、`lifeos-local-db` 三个容器 healthy；`lifeos-local-db-init` 与 `lifeos-local-api-init` 已执行完成（exit 0）。数据库为干净演示基线：Owner `owner` / `lifeos-local-demo-2026`，工作空间“个人空间”，5 条合成记录（2 条收件箱、3 条时间轴）与 1 份合成文档。**WB-R1 未构建、未部署：运行中的镜像仍是 P4-10 旧构建，不含新 API（`POST /export`、分页游标、统一权限、readiness 探测）与新古风水墨 UI；旧 Web 与新 API 不可混用。** 启动/停止/重置命令：`pnpm docker:up`、`pnpm docker:down`、`pnpm docker:down -- --reset`（详见 `README.md` 与 `infrastructure/compose/README.md`）。
 
 本机一次性 PostgreSQL 18.7 实例 `lifeos_p404_dev` 位于 `127.0.0.1:55432`，供单元/集成测试与 `pnpm start:local` 非 Docker 模式使用（与 Docker 部署的数据库相互独立）。
 

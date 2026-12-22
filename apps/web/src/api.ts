@@ -6,6 +6,8 @@ import type {
   DocumentSummary,
   EntrySummary,
   ExportBundle,
+  LifeEventTime,
+  PagedResult,
   SearchResult,
   WorkspaceSummary,
 } from '../../../packages/contracts/src/index.ts';
@@ -150,10 +152,16 @@ export async function fetchDashboard(): Promise<DashboardSummary> {
   return request<DashboardSummary>('GET', '/dashboard');
 }
 
-export async function fetchEntries(filter: {
+export type EntryListFilter = {
   status?: 'INBOX' | 'ARCHIVED';
   q?: string;
-} = {}): Promise<EntrySummary[]> {
+  limit?: number;
+  cursor?: string;
+};
+
+export async function fetchEntries(
+  filter: EntryListFilter = {},
+): Promise<PagedResult<EntrySummary>> {
   const params = new URLSearchParams();
   if (filter.status !== undefined) {
     params.set('status', filter.status);
@@ -161,14 +169,20 @@ export async function fetchEntries(filter: {
   if (filter.q !== undefined && filter.q !== '') {
     params.set('q', filter.q);
   }
+  if (filter.limit !== undefined) {
+    params.set('limit', String(filter.limit));
+  }
+  if (filter.cursor !== undefined && filter.cursor !== '') {
+    params.set('cursor', filter.cursor);
+  }
   const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
-  return request<EntrySummary[]>('GET', `/entries${suffix}`);
+  return request<PagedResult<EntrySummary>>('GET', `/entries${suffix}`);
 }
 
 export type EntryPayload = {
   title: string;
   body?: string;
-  date?: string;
+  date?: string | LifeEventTime;
   sensitivity?: 1 | 2 | 3;
 };
 
@@ -204,12 +218,34 @@ export async function deleteEntry(entryId: string, version: number): Promise<voi
   );
 }
 
-export async function fetchSearch(q: string): Promise<SearchResult> {
-  return request<SearchResult>('GET', `/search?q=${encodeURIComponent(q)}`);
+export type PageQuery = { limit?: number; cursor?: string };
+
+function pageSuffix(query: PageQuery): string {
+  const params = new URLSearchParams();
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.cursor !== undefined && query.cursor !== '') {
+    params.set('cursor', query.cursor);
+  }
+  const text = params.toString();
+  return text === '' ? '' : `&${text}`;
 }
 
-export async function fetchDocuments(): Promise<DocumentSummary[]> {
-  return request<DocumentSummary[]>('GET', '/documents');
+export async function fetchSearch(q: string, query: PageQuery = {}): Promise<SearchResult> {
+  return request<SearchResult>('GET', `/search?q=${encodeURIComponent(q)}${pageSuffix(query)}`);
+}
+
+export async function fetchDocuments(query: PageQuery = {}): Promise<PagedResult<DocumentSummary>> {
+  const params = new URLSearchParams();
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.cursor !== undefined && query.cursor !== '') {
+    params.set('cursor', query.cursor);
+  }
+  const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
+  return request<PagedResult<DocumentSummary>>('GET', `/documents${suffix}`);
 }
 
 export async function uploadDocument(payload: {
@@ -228,11 +264,14 @@ export async function downloadDocument(
   if (activeWorkspaceId !== '') {
     headers['x-lifeos-workspace-id'] = activeWorkspaceId;
   }
-  const response = await fetch(`${API_BASE}/documents/${encodeURIComponent(document.id)}/download`, {
-    method: 'GET',
-    credentials: 'include',
-    headers,
-  });
+  const response = await fetch(
+    `${API_BASE}/documents/${encodeURIComponent(document.id)}/download`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+    },
+  );
   if (!response.ok) {
     let error: ApiErrorContract = {
       code: 'DOWNLOAD_FAILED',
@@ -259,6 +298,10 @@ export async function fetchAudit(limit = 50): Promise<AuditEvent[]> {
   return request<AuditEvent[]>('GET', `/audit?limit=${limit}`);
 }
 
-export async function exportWorkspace(): Promise<ExportBundle> {
-  return request<ExportBundle>('GET', '/export');
+export async function exportWorkspace(options: {
+  includeOriginals: boolean;
+}): Promise<ExportBundle> {
+  return request<ExportBundle>('POST', '/export', {
+    body: { includeOriginals: options.includeOriginals, confirmed: true },
+  });
 }

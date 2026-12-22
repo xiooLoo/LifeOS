@@ -1,6 +1,9 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { AuthSessionPayload, WorkspaceSummary } from '../../../../packages/contracts/src/index.ts';
+import type {
+  AuthSessionPayload,
+  WorkspaceSummary,
+} from '../../../../packages/contracts/src/index.ts';
 import {
   ApiError,
   fetchMe,
@@ -8,7 +11,10 @@ import {
   login as apiLogin,
   logout as apiLogout,
   setApiSession,
-} from '../api';
+} from '../api.ts';
+import { decideLogoutFailure } from '../behavior.ts';
+
+export type LogoutResult = { ok: boolean; message: string };
 
 export const useAuthStore = defineStore('auth', () => {
   const session = ref<AuthSessionPayload | null>(null);
@@ -71,15 +77,23 @@ export const useAuthStore = defineStore('auth', () => {
     setApiSession('', '');
   }
 
-  async function logout(): Promise<void> {
-    if (session.value !== null) {
-      try {
-        await apiLogout(session.value.csrfToken);
-      } catch {
-        // Local session is cleared even when the server session already expired.
-      }
+  async function logout(): Promise<LogoutResult> {
+    if (session.value === null) {
+      clearSession();
+      return { ok: true, message: '已退出登录。' };
     }
-    clearSession();
+    try {
+      await apiLogout(session.value.csrfToken);
+      clearSession();
+      return { ok: true, message: '已退出登录，服务端会话已撤销。' };
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      const decision = decideLogoutFailure(status);
+      if (decision.cleared) {
+        clearSession();
+      }
+      return { ok: decision.cleared, message: decision.message };
+    }
   }
 
   function switchWorkspace(workspaceId: string): void {
