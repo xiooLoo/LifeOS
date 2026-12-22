@@ -695,4 +695,108 @@ describe('consistent snapshot export', () => {
       expect(verifyManifestDigest(bundle.manifest)).toBe(true);
     }
   }, 60_000);
+
+  it('L04: timeline orders by Asia/Shanghai event time with undated rows last and page-consistent cursors', async () => {
+    const auth = await login();
+    const workspaceId = await createWorkspace('时间轴时区排序');
+
+    const createArchived = async (
+      title: string,
+      date: string | Record<string, unknown>,
+    ): Promise<EntrySummary> => {
+      const created = await injectRequest('POST', '/api/v1/entries', {
+        headers: authed(auth, { 'x-lifeos-workspace-id': workspaceId }),
+        payload: { title, body: '', date, sensitivity: 1 },
+      });
+      expect(created.statusCode).toBe(200);
+      const entry = (created.json() as { data: EntrySummary }).data;
+      const archived = await injectRequest('POST', `/api/v1/entries/${entry.id}/archive`, {
+        headers: authed(auth, { 'x-lifeos-workspace-id': workspaceId }),
+        payload: { version: entry.version },
+      });
+      expect(archived.statusCode).toBe(200);
+      return (archived.json() as { data: EntrySummary }).data;
+    };
+
+    // Local Asia/Shanghai calendar: 2026-01-01 09:00 / 00:30 (two rows) / 00:00
+    // (DAY), then 2025-12-31 23:59 and 2025-12-31 00:00 (DAY).
+    const instantNine = await createArchived('同一日·上午九时', {
+      precision: 'INSTANT',
+      occurredAt: '2026-01-01T01:00:00Z',
+      timezone: 'Asia/Shanghai',
+    });
+    const instantCrossYearA = await createArchived('跨年·零点三十分甲', {
+      precision: 'INSTANT',
+      occurredAt: '2025-12-31T16:30:00Z',
+      timezone: 'Asia/Shanghai',
+    });
+    const instantCrossYearB = await createArchived('跨年·零点三十分乙', {
+      precision: 'INSTANT',
+      occurredAt: '2025-12-31T16:30:00Z',
+      timezone: 'Asia/Shanghai',
+    });
+    const dayNewYear = await createArchived('元旦·整日', '2026-01-01');
+    const instantLate = await createArchived('跨年前夜·二三时五十九分', {
+      precision: 'INSTANT',
+      occurredAt: '2025-12-31T15:59:00Z',
+      timezone: 'Asia/Shanghai',
+    });
+    const dayOldYear = await createArchived('旧年·最后一日', '2025-12-31');
+    const intervalOpenStart = await createArchived('开放起点区间', {
+      precision: 'INTERVAL',
+      rawText: '某个冬天之前',
+      endDateExclusive: '2025-06-01',
+    });
+    const unknown = await createArchived('时间未详', '');
+
+    // Identical updated_at forces id DESC tie-breaks and proves the cursor key
+    // matches the ORDER BY key across pages.
+    await migratorPool.query(
+      `update core.entry set updated_at = $2::timestamptz where workspace_id = $1::uuid`,
+      [workspaceId, FIXED_TS],
+    );
+
+    const byIdDesc = (a: EntrySummary, b: EntrySummary): number =>
+      a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    const expectedIds: string[] = [
+      instantNine.id,
+      ...[instantCrossYearA, instantCrossYearB].sort(byIdDesc).map((entry) => entry.id),
+      dayNewYear.id,
+      instantLate.id,
+      dayOldYear.id,
+      ...[intervalOpenStart, unknown].sort(byIdDesc).map((entry) => entry.id),
+    ];
+
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    let total = -1;
+    let pages = 0;
+    for (;;) {
+      const query = cursor === null ? 'limit=2' : `limit=2&cursor=${encodeURIComponent(cursor)}`;
+      const response = await injectRequest('GET', `/api/v1/entries?status=ARCHIVED&${query}`, {
+        headers: authed(auth, { 'x-lifeos-workspace-id': workspaceId }),
+      });
+      expect(response.statusCode).toBe(200);
+      const page = (response.json() as { data: PagedResult<EntrySummary> }).data;
+      ids.push(...page.items.map((item) => item.id));
+      total = page.total;
+      pages += 1;
+      if (page.nextCursor === null) {
+        break;
+      }
+      cursor = page.nextCursor;
+    }
+
+    expect(total).toBe(8);
+    expect(pages).toBe(4);
+    expect(new Set(ids).size).toBe(8);
+    expect(ids).toEqual(expectedIds);
+    // Cross-year instant is grouped under 2026 while the night-before instant
+    // stays in 2025; undated rows are last and never interleaved.
+    expect(ids.indexOf(instantNine.id)).toBeLessThan(ids.indexOf(instantCrossYearA.id));
+    expect(ids.indexOf(dayNewYear.id)).toBeLessThan(ids.indexOf(instantLate.id));
+    expect(ids.indexOf(instantLate.id)).toBeLessThan(ids.indexOf(dayOldYear.id));
+    expect(ids.indexOf(dayOldYear.id)).toBeLessThan(ids.indexOf(intervalOpenStart.id));
+    expect(ids.indexOf(dayOldYear.id)).toBeLessThan(ids.indexOf(unknown.id));
+  });
 });

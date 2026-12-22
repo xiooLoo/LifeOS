@@ -20,7 +20,7 @@ const MAX_TOKEN_LENGTH = 2048;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_STAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,14 +34,6 @@ function isStamp(value: unknown): value is string {
 
 function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value);
-}
-
-function isDate(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    DATE_PATTERN.test(value) &&
-    Number.isFinite(Date.parse(`${value}T00:00:00Z`))
-  );
 }
 
 export function encodeCursor(payload: Record<string, unknown>): string {
@@ -93,10 +85,18 @@ export function parseUpdatedCursor(
 export function encodeTimelineCursor(cursor: TimelineCursor): string {
   return encodeCursor({
     k: 'timeline',
-    s: cursor.startDate,
+    s: cursor.sortAt,
     u: cursor.updatedAt,
     i: cursor.id,
   });
+}
+
+function isLocalStamp(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    LOCAL_STAMP_PATTERN.test(value) &&
+    Number.isFinite(Date.parse(`${value}+08:00`))
+  );
 }
 
 export function parseTimelineCursor(token: string): TimelineCursor | null {
@@ -104,15 +104,15 @@ export function parseTimelineCursor(token: string): TimelineCursor | null {
   if (decoded === null || decoded['k'] !== 'timeline') {
     return null;
   }
-  const startDate = decoded['s'];
-  if (startDate !== null && !isDate(startDate)) {
+  const sortAt = decoded['s'];
+  if (sortAt !== null && !isLocalStamp(sortAt)) {
     return null;
   }
   const after = readUpdatedAfter(decoded);
   if (after === null) {
     return null;
   }
-  return { startDate, updatedAt: after.updatedAt, id: after.id };
+  return { sortAt, updatedAt: after.updatedAt, id: after.id };
 }
 
 type SearchDomainState = { done: boolean; after?: UpdatedCursor };

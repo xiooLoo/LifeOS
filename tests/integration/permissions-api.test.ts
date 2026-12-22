@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import type {
   DashboardSummary,
   DocumentSummary,
   EntrySummary,
+  ExportBundle,
   PagedResult,
   SearchResult,
 } from '../../packages/contracts/src/index.ts';
@@ -714,5 +715,162 @@ describe('unified permission policy on core API', () => {
     });
     expect(exportAttempt.statusCode).toBe(403);
     expect((exportAttempt.json() as ErrorBody).error.code).toBe('FORBIDDEN');
+  });
+
+  it('P07: export enforces object-level READ and EXPORT per entry/document, and DENY excludes objects everywhere', async () => {
+    const auth = await ownerLogin();
+    const self: AgentAuth = {
+      ...auth,
+      principalId: owner.principalId,
+      sessionId: '',
+    };
+    const inboxExportDenied = await createEntry(auth, {
+      title: '导出排除·收件箱（拒导出）',
+      sensitivity: 2,
+    });
+    const inboxReadDenied = await createEntry(auth, {
+      title: '导出排除·收件箱（拒读取）',
+      sensitivity: 2,
+    });
+    const createArchived = async (title: string): Promise<EntrySummary> => {
+      const created = await createEntry(auth, {
+        title,
+        date: '2024-05-01',
+        sensitivity: 1,
+      });
+      const archived = await injectRequest('POST', `/api/v1/entries/${created.id}/archive`, {
+        headers: authed(auth),
+        payload: { version: created.version },
+      });
+      expect(archived.statusCode).toBe(200);
+      return (archived.json() as { data: EntrySummary }).data;
+    };
+    const archivedAllowed = await createArchived('导出保留·归档事件');
+    const archivedExportDenied = await createArchived('导出排除·归档事件（拒导出）');
+    const archivedReadDenied = await createArchived('导出排除·归档事件（拒读取）');
+    const { document: docExportDenied } = await createDocument(auth, {
+      title: '导出排除·原件文档（拒导出）',
+    });
+    const { document: docReadDenied } = await createDocument(auth, {
+      title: '导出排除·原件文档（拒读取）',
+    });
+
+    const baseline = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: true, includeOriginals: true },
+    });
+    expect(baseline.statusCode).toBe(200);
+    const baselineBundle = (baseline.json() as { data: ExportBundle }).data;
+    expect(baselineBundle.manifest.counts).toEqual({ entries: 5, documents: 2 });
+    expect(baselineBundle.documents.every((item) => item.original?.verified === true)).toBe(true);
+
+    // 1) DENY EXPORT only on an INBOX entry (READ still allowed).
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: inboxExportDenied.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    // 2) DENY READ only on another INBOX entry (EXPORT still allowed).
+    await addGrant(self, {
+      resourceType: 'INBOX',
+      resourceId: inboxReadDenied.id,
+      effect: 'DENY',
+      actions: ['READ'],
+      purpose: CONTENT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    // 3) DENY EXPORT only on an archived EVENT (READ still allowed).
+    await addGrant(self, {
+      resourceType: 'EVENT',
+      resourceId: archivedExportDenied.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    // 4) DENY READ only on another archived EVENT (EXPORT still allowed).
+    await addGrant(self, {
+      resourceType: 'EVENT',
+      resourceId: archivedReadDenied.id,
+      effect: 'DENY',
+      actions: ['READ'],
+      purpose: CONTENT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    // 5) DENY EXPORT only on a DOCUMENT, then delete its original file: the
+    //    export must exclude it before ever opening the file (no 500).
+    await addGrant(self, {
+      resourceType: 'DOCUMENT',
+      resourceId: docExportDenied.id,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    // 6) DENY READ only on another DOCUMENT.
+    await addGrant(self, {
+      resourceType: 'DOCUMENT',
+      resourceId: docReadDenied.id,
+      effect: 'DENY',
+      actions: ['READ'],
+      purpose: CONTENT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    for (const deniedDocument of [docExportDenied, docReadDenied]) {
+      await unlink(
+        path.join(
+          storageRoot,
+          'vault',
+          'workspaces',
+          owner.workspaceId,
+          'documents',
+          deniedDocument.id,
+          'v1',
+        ),
+      );
+    }
+
+    const response = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: true, includeOriginals: true },
+    });
+    expect(response.statusCode).toBe(200);
+    const bundle = (response.json() as { data: ExportBundle }).data;
+    expect(bundle.entries.map((entry) => entry.id)).toEqual([archivedAllowed.id]);
+    expect(bundle.documents).toEqual([]);
+    expect(bundle.manifest.counts).toEqual({ entries: 1, documents: 0 });
+    expect(bundle.manifest.files).toEqual([]);
+    for (const excluded of [
+      '导出排除·收件箱（拒导出）',
+      '导出排除·收件箱（拒读取）',
+      '导出排除·归档事件（拒导出）',
+      '导出排除·归档事件（拒读取）',
+      '导出排除·原件文档（拒导出）',
+      '导出排除·原件文档（拒读取）',
+    ]) {
+      expect(bundle.formats.entriesJsonl).not.toContain(excluded);
+      expect(bundle.formats.entriesMarkdown).not.toContain(excluded);
+      expect(bundle.formats.documentsCsv).not.toContain(excluded);
+    }
+    expect(bundle.formats.entriesJsonl).toContain('导出保留·归档事件');
+
+    // 4) Workspace-level DENY of EXPORT rejects the whole export.
+    await addGrant(self, {
+      resourceType: 'WORKSPACE',
+      resourceId: owner.workspaceId,
+      effect: 'DENY',
+      actions: ['EXPORT'],
+      purpose: EXPORT_PURPOSE,
+      maxSensitivity: 3,
+    });
+    const workspaceDenied = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: true },
+    });
+    expect(workspaceDenied.statusCode).toBe(403);
+    expect((workspaceDenied.json() as ErrorBody).error.code).toBe('FORBIDDEN');
   });
 });

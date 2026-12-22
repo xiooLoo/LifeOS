@@ -302,3 +302,68 @@ describe('AI principal access to sensitive data', () => {
     expect(canAccess(integrationCtx, resource(2), 'UPDATE', 'assistant', NOW)).toBe(false);
   });
 });
+
+describe('object-level export requires both READ and EXPORT', () => {
+  it('blocks the object for export when owner has a matching DENY on EXPORT only', () => {
+    const denied = ownerContext();
+    const ctx: AccessContext = {
+      ...denied,
+      grants: [
+        grant({
+          principalId: OWNER_ID,
+          actions: ['EXPORT'],
+          purpose: 'core.export',
+          effect: 'DENY',
+          maxSensitivity: 3,
+        }),
+      ],
+    };
+    expect(canAccess(ctx, resource(2), 'EXPORT', 'core.export', NOW)).toBe(false);
+    expect(canAccess(ctx, resource(2), 'READ', 'core.content.read', NOW)).toBe(true);
+    expect(canAccess(ctx, resource(2), 'EXPORT', 'core.other', NOW)).toBe(true);
+  });
+
+  it('blocks the object for export when owner has a matching DENY on READ only', () => {
+    const denied = ownerContext();
+    const ctx: AccessContext = {
+      ...denied,
+      grants: [
+        grant({
+          principalId: OWNER_ID,
+          actions: ['READ'],
+          purpose: 'core.content.read',
+          effect: 'DENY',
+          maxSensitivity: 3,
+        }),
+      ],
+    };
+    expect(canAccess(ctx, resource(2), 'EXPORT', 'core.export', NOW)).toBe(true);
+    expect(canAccess(ctx, resource(2), 'READ', 'core.content.read', NOW)).toBe(false);
+  });
+
+  it('blocks the whole workspace export when a workspace-level DENY covers EXPORT', () => {
+    const ctx: AccessContext = {
+      ...ownerContext(),
+      grants: [
+        grant({
+          principalId: OWNER_ID,
+          resourceType: 'WORKSPACE',
+          resourceId: WORKSPACE_ID,
+          actions: ['EXPORT'],
+          purpose: 'core.export',
+          effect: 'DENY',
+          maxSensitivity: 3,
+        }),
+      ],
+    };
+    expect(
+      canAccess(
+        ctx,
+        { workspaceId: WORKSPACE_ID, type: 'WORKSPACE', id: WORKSPACE_ID, sensitivity: 1 },
+        'EXPORT',
+        'core.export',
+        NOW,
+      ),
+    ).toBe(false);
+  });
+});

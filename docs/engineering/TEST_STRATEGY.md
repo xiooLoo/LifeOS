@@ -16,8 +16,8 @@
 
 | 层级 | 目标 | 状态 |
 |---|---|---|
-| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器、隔离守卫、前端行为与 auth store、古历法 | 已建立并运行（11 文件 / 76 测试） |
-| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问、内容 API、权限策略、游标分页、快照导出、幂等/时间精度、readiness | 已建立并运行（9 文件 / 72 测试）；`vault`/`memory` 等其他 schema 待开发 |
+| unit | 纯领域规则、时间精度、权限策略、逻辑 key/展示映射、密码哈希/会话 token/CSRF、Cookie、限流、POSIX 存储适配器、隔离守卫、前端行为与 auth store、古历法、时间轴时区与游标 | 已建立并运行（12 文件 / 91 测试） |
+| integration | 一次性 PostgreSQL 事务边界、约束、RLS、默认拒绝、列级权限；认证函数与 API 端点；`core` 数据访问、内容 API、权限策略、游标分页、快照导出、幂等/时间精度、readiness、对象级导出权限与时间轴排序 | 已建立并运行（9 文件 / 74 测试）；`vault`/`memory` 等其他 schema 待开发 |
 | security | 跨空间越权、附件绕过、Prompt Injection、路径穿越、CSRF、会话撤销 | 已覆盖跨空间/默认拒绝、凭据不可直读、CSRF 与撤销、存储 key 越界与 MIME 内容嗅探；业务接口层已有 CSRF/workspace 隔离/非法载荷测试 |
 | e2e | 收件箱、事件、时间轴、搜索、导出流程 | 待开发（当前由真实 HTTP 冒烟与 Vite 模块编译检查人工验证，未自动化） |
 | recovery | 空白实例恢复、哈希/数量/权限校验 | 待开发 |
@@ -131,19 +131,19 @@
 | K03 | 4 种非法载荷返回 400；通过 `x-lifeos-workspace-id` 切换第二 workspace 实现数据隔离；随机 workspace 返回 403 `WORKSPACE_FORBIDDEN` |
 | K04 | 上传 txt 返回 201（MIME `text/plain; charset=utf-8`、sha256、`currentVersion=1`）；文档列表；下载响应头与字节一致；搜索命中；导出包含记录与文档；审计包含 `DOCUMENT_CREATE`/`DOCUMENT_DOWNLOAD`/`EXPORT_CREATE`；非法 base64 与 `../escape.txt` 文件名返回 400；超过 5 MiB 上限的上传返回 400 `INVALID_REQUEST`（回归：原嵌套量词正则导致 500） |
 
-## 5. 已执行结果（2026-12-22，WB-R1 最新）
+## 5. 已执行结果（2026-12-22，WB-R1.1 最新）
 
 ```text
 类型检查：pnpm typecheck 通过（11 个工作空间 + tsc -p tsconfig.core.json）
 lint：    pnpm lint 通过（core tsc --noUnusedLocals --noUnusedParameters + prettier 检查全部通过）
-单元测试：Test Files 11 passed (11) | Tests 76 passed (76)
-集成测试：Test Files 9 passed (9)  | Tests 72 passed (72)（隔离库 lifeos_test_*，结束即 drop）
-合计：     Test Files 20 passed (20) | Tests 148 passed (148)
+单元测试：Test Files 12 passed (12) | Tests 91 passed (91)（WB-R1.1：+timeline-time 6、permissions +3、frontend-behavior +6）
+集成测试：Test Files 9 passed (9) | Tests 74 passed (74)（隔离库 lifeos_test_*，结束即 drop；含新增 P07、L04）
+合计：     Test Files 21 passed (21) | Tests 165 passed (165)
 历史（P4-06~P4-09）：单元 8 文件 / 52、集成 5 文件 / 50（在一次性库 lifeos_p404_dev 清表执行，该方式已由隔离库运行器取代）
 Docker 部署：P4-10 端到端冒烟 27 项、重启幂等与持久化、重置基线通过（人工脚本，非 Vitest；WB-R1 未重建镜像）
 ```
 
-环境：Node v26.15.1、pnpm 12.30.1、Vitest 5.1.2、PostgreSQL 18.7（本机一次性实例）。集成测试运行方式：
+环境：Node v26.15.1、pnpm 12.30.1、Vitest 5.1.2、PostgreSQL 18.7（本机一次性实例）。WB-R1.1 集成测试经 Owner 批准在隔离库运行通过（首跑 3 项失败定位 `isTimelineCursor` 旧字段判定并修复后全通过）；运行方式：
 
 ```bash
 bash scripts/test/run-integration.sh
@@ -195,6 +195,15 @@ bash scripts/test/run-integration.sh
 
 ### 8.4 未运行测试
 
-- 浏览器端到端/视觉回归（未构建、未部署、未启动新服务）；
+- 浏览器端到端/视觉回归（已重建部署 `local-dev`，无自动化浏览器 E2E，待 Owner 浏览复验）；
 - 迁移草案预检/迁移/回滚（草案未审阅，未对任何库执行）；
 - Excel/归档/ZIP、备份恢复、Worker Job/Outbox、AI 网关相关测试（待后续轮次实现）。
+
+
+## 9. WB-R1.1 新增测试（REVIEW-P4-02）
+
+- `tests/unit/timeline-time.test.ts`（6）：固定时区 Asia/Shanghai 跨年显示/分组（2025-12-31T16:30Z→2026）、同日不同时刻、YEAR/DAY/INTERVAL/UNKNOWN 分组、元数据时间格式、时间轴游标（有/无排序戳）往返与旧式非法戳拒绝。
+- `tests/unit/permissions.test.ts`（+3）：对象级 DENY EXPORT、DENY READ、工作空间 DENY EXPORT。
+- `tests/unit/frontend-behavior.test.ts`（+6）：六种精度 `rawText` 仅改标题保留；修改日期修复原文；UNKNOWN/结构化显式清空；导出下载门禁 A→B→A、退出/会话替换、空会话。
+- `tests/integration/permissions-api.test.ts` P07（已运行通过）：INBOX/EVENT/DOCUMENT × READ-only/EXPORT-only DENY、工作空间 DENY、被拒原件文件已删除仍导出成功且对象不进入任何格式/清单/计数。
+- `tests/integration/pagination-export.test.ts` L04（已运行通过）：跨年 INSTANT、同日不同时刻、同时间戳、DAY/INSTANT 混排、开放区间与 UNKNOWN 置后、limit=2 多页无漏无重。

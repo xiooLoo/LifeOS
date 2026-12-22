@@ -44,6 +44,12 @@ export type EntryRecord = {
   deletedAt: Date | null;
   /** Microsecond-precision UTC sort stamp used to build stable cursor tokens. */
   sortUpdatedAt: string;
+  /**
+   * Timeline sort stamp in the fixed display timezone (Asia/Shanghai):
+   * INSTANT -> local occurred_at, date precisions/INTERVAL(start) -> local
+   * midnight of start_date, UNKNOWN / open-start INTERVAL -> null (sorted last).
+   */
+  sortTimelineAt: string | null;
 };
 
 export type DocumentRecord = {
@@ -110,7 +116,7 @@ export type ListEntryOptions = {
 };
 
 export type UpdatedCursor = { updatedAt: string; id: string };
-export type TimelineCursor = { startDate: string | null; updatedAt: string; id: string };
+export type TimelineCursor = { sortAt: string | null; updatedAt: string; id: string };
 
 export type EntryPageOptions = {
   workspaceId: string;
@@ -136,6 +142,22 @@ export type PageResult<T> = {
 const SORT_STAMP = (column: string): string =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
+/**
+ * Canonical timeline sort key, shared by SELECT, ORDER BY and keyset cursor
+ * comparisons so display grouping (Asia/Shanghai calendar year), ordering and
+ * pagination always agree. Undated rows (UNKNOWN and open-start INTERVAL)
+ * evaluate to NULL and are sorted last via NULLS LAST.
+ */
+const TIMELINE_SORT_TS = `(CASE
+  WHEN time_precision = 'INSTANT' AND occurred_at IS NOT NULL
+    THEN (occurred_at AT TIME ZONE 'Asia/Shanghai')
+  WHEN time_precision IN ('YEAR', 'MONTH', 'DAY', 'INTERVAL') AND start_date IS NOT NULL
+    THEN start_date::timestamp
+  ELSE NULL
+END)`;
+
+const TIMELINE_SORT_STAMP = `to_char(${TIMELINE_SORT_TS}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+
 const ENTRY_COLUMNS = `
   id,
   workspace_id AS "workspaceId",
@@ -155,7 +177,8 @@ const ENTRY_COLUMNS = `
   created_at AS "createdAt",
   updated_at AS "updatedAt",
   deleted_at AS "deletedAt",
-  ${SORT_STAMP('updated_at')} AS "sortUpdatedAt"
+  ${SORT_STAMP('updated_at')} AS "sortUpdatedAt",
+  ${TIMELINE_SORT_STAMP} AS "sortTimelineAt"
 `;
 
 const DOCUMENT_COLUMNS = `
@@ -315,7 +338,7 @@ function entryFilter(
 }
 
 function isTimelineCursor(cursor: UpdatedCursor | TimelineCursor): cursor is TimelineCursor {
-  return 'startDate' in cursor;
+  return 'sortAt' in cursor;
 }
 
 export async function listEntries(
@@ -325,7 +348,7 @@ export async function listEntries(
   const params: unknown[] = [options.workspaceId];
   const conditions = entryFilter(options, params);
   const order = options.timeline
-    ? "COALESCE(start_date, '-infinity'::date) DESC, updated_at DESC, id DESC"
+    ? `${TIMELINE_SORT_TS} DESC NULLS LAST, updated_at DESC, id DESC`
     : 'updated_at DESC, id DESC';
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   params.push(limit);
@@ -357,10 +380,15 @@ export async function listEntriesPage(
       if (!isTimelineCursor(options.cursor)) {
         throw new Error('Timeline pagination requires a timeline cursor.');
       }
-      const { startDate, updatedAt, id } = options.cursor;
-      params.push(startDate, updatedAt, id);
+      const { sortAt, updatedAt, id } = options.cursor;
+      params.push(sortAt, updatedAt, id);
+      const sortParam = `$${params.length - 2}::timestamp`;
+      const updatedParam = `$${params.length - 1}::timestamptz`;
+      const idParam = `$${params.length}::uuid`;
       conditions.push(
-        `(COALESCE(start_date, '-infinity'::date), updated_at, id) < (COALESCE($${params.length - 2}::date, '-infinity'::date), $${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+        sortAt === null
+          ? `${TIMELINE_SORT_TS} IS NULL AND (updated_at, id) < (${updatedParam}, ${idParam})`
+          : `(${TIMELINE_SORT_TS} IS NULL OR (${TIMELINE_SORT_TS}, updated_at, id) < (${sortParam}, ${updatedParam}, ${idParam}))`,
       );
     } else {
       if (isTimelineCursor(options.cursor)) {
@@ -374,7 +402,7 @@ export async function listEntriesPage(
     }
   }
   const order = timeline
-    ? "COALESCE(start_date, '-infinity'::date) DESC, updated_at DESC, id DESC"
+    ? `${TIMELINE_SORT_TS} DESC NULLS LAST, updated_at DESC, id DESC`
     : 'updated_at DESC, id DESC';
   const limit = Math.min(Math.max(options.limit, 1), 500);
   params.push(limit + 1);

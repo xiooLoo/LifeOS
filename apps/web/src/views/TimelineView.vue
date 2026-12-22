@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router';
 import type { EntrySummary } from '../../../../packages/contracts/src/index.ts';
 import { ApiError, deleteEntry, fetchEntries } from '../api';
 import { createRequestGate } from '../behavior';
-import { formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
+import { entryTimelineYear, formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
 import { useAuthStore } from '../stores/auth';
 import { useUiStore } from '../stores/ui';
 
@@ -24,22 +24,13 @@ const error = ref('');
 const busyId = ref('');
 
 function groupLabel(entry: EntrySummary): string {
-  const time = entry.time;
-  if (time.precision === 'UNKNOWN') {
-    return '时间待确认';
-  }
-  if (time.precision === 'INSTANT') {
-    return time.occurredAt.slice(0, 4);
-  }
-  if (time.precision === 'INTERVAL') {
-    return time.startDate?.slice(0, 4) ?? '时间待确认';
-  }
-  return time.startDate.slice(0, 4);
+  return entryTimelineYear(entry.time);
 }
 
-// The server already orders archived entries by event time
-// (COALESCE(start_date, '-infinity') DESC, updated_at DESC, id DESC) and pages
-// with a stable keyset cursor, so grouping preserves that order across pages.
+// The server orders archived entries by the same Asia/Shanghai event-time key
+// used for display and grouping (INSTANT local occurred_at, date/interval
+// start_date, undated rows last), then updated_at DESC, id DESC, and pages
+// with a matching keyset cursor, so groups never reorder across pages.
 const groups = computed(() => {
   const result: { label: string; items: EntrySummary[] }[] = [];
   for (const entry of entries.value) {

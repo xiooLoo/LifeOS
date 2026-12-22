@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { AuditEvent } from '../../../../packages/contracts/src/index.ts';
 import { ApiError, exportWorkspace, fetchAudit } from '../api';
-import { createRequestGate } from '../behavior';
+import { createExportGate, createRequestGate, exportSessionKey } from '../behavior';
 import { actionLabel, formatDateTime, triggerDownload } from '../format';
 import { useAuthStore } from '../stores/auth';
 import { useUiStore } from '../stores/ui';
@@ -12,6 +12,7 @@ const auth = useAuthStore();
 const ui = useUiStore();
 const router = useRouter();
 const gate = createRequestGate();
+const exportGate = createExportGate();
 let lastWorkspaceId = auth.activeWorkspaceId;
 
 const audit = ref<AuditEvent[]>([]);
@@ -59,12 +60,29 @@ function closeExportDialog(): void {
   }
 }
 
+function currentExportOrigin(): { workspaceId: string; sessionKey: string } {
+  return {
+    workspaceId: auth.activeWorkspaceId,
+    sessionKey: exportSessionKey(auth.session),
+  };
+}
+
+function isExportStillCurrent(ticket: ReturnType<typeof exportGate.begin>): boolean {
+  return exportGate.isCurrent(ticket, currentExportOrigin());
+}
+
 async function confirmExport(): Promise<void> {
   const includeOriginals = exportScope.value === 'METADATA_AND_ORIGINALS';
+  const ticket = exportGate.begin(currentExportOrigin());
   exporting.value = true;
   exportError.value = '';
   try {
     const bundle = await exportWorkspace({ includeOriginals });
+    // A late response after switching workspace (including A→B→A), logging
+    // out, or leaving the page must not create a Blob, download or notify.
+    if (!isExportStillCurrent(ticket)) {
+      return;
+    }
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const stamp = new Date().toISOString().slice(0, 10);
     const suffix = includeOriginals ? 'with-originals' : 'metadata-only';
@@ -76,9 +94,13 @@ async function confirmExport(): Promise<void> {
     ui.bumpData();
     await loadAudit();
   } catch (caught) {
-    exportError.value = caught instanceof ApiError ? caught.message : '导出失败，未生成文件。';
+    if (isExportStillCurrent(ticket)) {
+      exportError.value = caught instanceof ApiError ? caught.message : '导出失败，未生成文件。';
+    }
   } finally {
-    exporting.value = false;
+    if (isExportStillCurrent(ticket)) {
+      exporting.value = false;
+    }
   }
 }
 
@@ -118,18 +140,37 @@ onMounted(() => {
   void loadAudit();
 });
 
+onBeforeUnmount(() => {
+  gate.invalidate();
+  exportGate.invalidate();
+});
+
 watch(
   () => [ui.dataVersion, auth.activeWorkspaceId] as const,
   () => {
     if (auth.activeWorkspaceId !== lastWorkspaceId) {
       lastWorkspaceId = auth.activeWorkspaceId;
       gate.invalidate();
+      exportGate.invalidate();
       audit.value = [];
       error.value = '';
       message.value = '';
+      exportError.value = '';
       exportDialogOpen.value = false;
+      exporting.value = false;
     }
     void loadAudit();
+  },
+);
+
+watch(
+  () => auth.session,
+  (next, previous) => {
+    if (previous !== null && next?.csrfToken !== previous.csrfToken) {
+      exportGate.invalidate();
+      exportDialogOpen.value = false;
+      exporting.value = false;
+    }
   },
 );
 </script>

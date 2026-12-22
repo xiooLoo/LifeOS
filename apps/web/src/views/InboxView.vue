@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { EntrySummary, LifeEventTime } from '../../../../packages/contracts/src/index.ts';
 import { ApiError, archiveEntry, deleteEntry, fetchEntries, updateEntry } from '../api';
 import {
   buildEntryEditPayload,
+  clearEntryTimeStructured,
+  createEntryTimeDraft,
   createRequestGate,
-  entryDateForInput,
   needsSensitivityConfirm,
+  updateEntryTimeText,
+  type EntryTimeDraft,
 } from '../behavior';
 import { formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
 import { useAuthStore } from '../stores/auth';
@@ -32,6 +35,7 @@ const editTitle = ref('');
 const editBody = ref('');
 const editDateText = ref('');
 const editStructuredTime = ref<LifeEventTime | null>(null);
+const editTimeDraft = ref<EntryTimeDraft | null>(null);
 const editSensitivity = ref<1 | 2 | 3>(2);
 const editError = ref('');
 const saving = ref(false);
@@ -82,15 +86,12 @@ function openEdit(entry: EntrySummary): void {
   editing.value = entry;
   editTitle.value = entry.title;
   editBody.value = entry.body;
-  // Preserves INSTANT / INTERVAL values verbatim for the round-trip.
-  const dateValue = entryDateForInput(entry.time);
-  if (typeof dateValue === 'string') {
-    editDateText.value = dateValue;
-    editStructuredTime.value = null;
-  } else {
-    editDateText.value = '';
-    editStructuredTime.value = dateValue;
-  }
+  // Tracks untouched / modified / cleared so an untouched date round-trips
+  // the full original object, including rawText, precision and boundaries.
+  const draft = createEntryTimeDraft(entry.time);
+  editTimeDraft.value = draft;
+  editDateText.value = draft.structured === null ? draft.text : '';
+  editStructuredTime.value = draft.structured;
   editSensitivity.value =
     entry.sensitivity === 1 || entry.sensitivity === 3 ? entry.sensitivity : 2;
   editError.value = '';
@@ -98,12 +99,36 @@ function openEdit(entry: EntrySummary): void {
 
 function closeEdit(): void {
   editing.value = null;
+  editTimeDraft.value = null;
+}
+
+function onDateInput(event: Event): void {
+  const target = event.target as HTMLInputElement | null;
+  if (target === null) {
+    return;
+  }
+  editDateText.value = target.value;
+  if (editTimeDraft.value !== null) {
+    editTimeDraft.value = updateEntryTimeText(editTimeDraft.value, target.value);
+  }
 }
 
 function clearStructuredTime(): void {
+  if (editTimeDraft.value !== null) {
+    editTimeDraft.value = clearEntryTimeStructured(editTimeDraft.value);
+  }
   editStructuredTime.value = null;
   editDateText.value = '';
 }
+
+const preservedRawText = computed<string | null>(() => {
+  const draft = editTimeDraft.value;
+  if (draft === null || draft.touched || draft.structured !== null) {
+    return null;
+  }
+  const original = draft.original;
+  return 'rawText' in original && typeof original.rawText === 'string' ? original.rawText : null;
+});
 
 function timeLabel(time: LifeEventTime | null): string {
   return time === null ? '' : formatEntryTime(time);
@@ -127,16 +152,24 @@ async function saveEdit(): Promise<void> {
   saving.value = true;
   editError.value = '';
   try {
-    await updateEntry(
-      current.id,
-      buildEntryEditPayload(current, {
-        title: editTitle.value,
-        body: editBody.value,
-        date: editStructuredTime.value ?? editDateText.value,
-        sensitivity: editSensitivity.value,
-      }),
-    );
+    const draft = editTimeDraft.value;
+    const payload =
+      draft !== null
+        ? buildEntryEditPayload(current, {
+            title: editTitle.value,
+            body: editBody.value,
+            timeDraft: draft,
+            sensitivity: editSensitivity.value,
+          })
+        : buildEntryEditPayload(current, {
+            title: editTitle.value,
+            body: editBody.value,
+            date: editStructuredTime.value ?? editDateText.value,
+            sensitivity: editSensitivity.value,
+          });
+    await updateEntry(current.id, payload);
     editing.value = null;
+    editTimeDraft.value = null;
     ui.notify('修改已保存。');
     ui.bumpData();
   } catch (caught) {
@@ -296,9 +329,13 @@ watch(
               <span>发生时间</span>
               <template v-if="editStructuredTime === null">
                 <input
-                  v-model="editDateText"
+                  :value="editDateText"
                   placeholder="2026 / 2026-03 / 2026-03-21，未知可留空"
+                  @input="onDateInput"
                 />
+                <p v-if="preservedRawText !== null" class="tiny-note">
+                  日期未改动时，原文「{{ preservedRawText }}」会一并保留；清空则移除时间与原文。
+                </p>
               </template>
               <template v-else>
                 <p class="preserve-time">

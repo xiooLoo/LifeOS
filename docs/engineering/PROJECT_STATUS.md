@@ -32,6 +32,15 @@
   - 幂等与前端行为：`apps/web/src/behavior.ts` 幂等作用域、请求序号 + 空间校验、时间精度往返、敏感降级确认、退出失败不宣称会话已撤销；readiness 实测 DB 与存储（失败 503）；`docs/engineering/adr/` 提交 ADR-018/019/020 草案。
   - UI：古风水墨风格全面重做（宣纸/墨/朱砂/青黛、印章、远山、节气诗词、三卷导航），7 个视图与 2 个组件重写；未在真实浏览器验证，未重建 Docker 镜像。
   - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 11 文件 / 76 测试通过；集成 9 文件 / 72 测试通过（隔离库，结束即 drop）。
+- **WB-R1.1 复验整改（REVIEW-P4-02，`WB-R1.1_REVIEW_REMEDIATION.md`，基线 `5973a25`，已获 Owner 批准提交，未推送）**：
+  - P0-A：`exportWorkspace` 对每个 INBOX/EVENT/DOCUMENT 对象同时校验 READ 与 EXPORT（用途分别 `core.content.read`/`core.export`），任一拒绝即排除出数据、格式、清单、计数与原件读取；新增 P07 集成用例（运行通过）与 3 项权限单测。
+  - P0-B：修正 `WB-R1_REVIEW_REMEDIATION.md` 回滚说明，禁止以 `--reset`/`--volumes` 回退；区分保留卷正常回退与销毁演示数据流程。
+  - P1-A：固定展示时区 `Asia/Shanghai`；仓储时间轴排序键（INSTANT 本地时刻/日期与区间起始日/未知 NULLS LAST）、游标与前端分组/显示统一；修正 `isTimelineCursor` 旧字段判定；新增 6 项单测与 L04 集成用例（运行通过）。
+  - P1-B：前端时间编辑三态（未触碰/修改/清空），仅改标题保留完整 `LifeEventTime` 与 `rawText`（六种精度）；新增 6 项单测。
+  - P1-C：导出绑定会话/空间/请求序号（`createExportGate`），切空间、退出、离页失效并拦截迟到下载与提示；新增 3 项单测。
+  - WB-R2 设计与迁移草案已提交（`WB-R2_DESIGN_DRAFT.md`、`WB-R2-0008/0009` 草案，未执行，不计为实现）。
+  - 验证：`pnpm typecheck`（11 工作空间 + core tsc）通过；`pnpm lint` 通过；单元 12 文件 / 91 测试通过；Owner 批准隔离库窗口后集成测试 9 文件 / 74 测试通过（首跑发现 `isTimelineCursor` 仍判旧字段 `startDate` 致时间轴游标误编码，已修正为 `sortAt` 后全通过；隔离库结束即 drop）。
+  - 里程碑：已获 Owner 批准提交本轮改动、重建三镜像并重启 `lifeos-local` 供浏览器复验。未迁移。
 - **Gate D 状态（P4-06 ~ P4-09）：** 交付报告已提交（`P4-06_TO_P4-09_DELIVERY.md`），待 Owner 启动验证确认。
 - **Gate D 状态（P4-10）：** 交付报告已提交（`P4-10_BUILD_DOCKER_DEPLOY.md`），本地 Docker 服务栈已运行，待 Owner 打开 `http://127.0.0.1:8080` 验证。
 - **WB-R1 状态：** 整改报告与 ADR 草案已提交（`WB-R1_REVIEW_REMEDIATION.md`、`docs/engineering/adr/`），待 Owner 审阅；未 build、未部署、未迁移、未 Git commit/push。Docker `lifeos-local` 当前仍运行 P4-10 镜像（不含 WB-R1 新 API/新 UI）。
@@ -109,17 +118,17 @@
 - 口令修改/重置、MFA、会话轮换、审计写入独立存储与分布式限流尚未实现（见 `P4-05_GATE_D_REPORT.md`）；
 - Worker 任务队列/Outbox 尚未实现；
 - ModelGateway 供应商实现与 AI 外传策略/审批流程尚未实现（当前 Web 标注“AI 已关闭”）；
-- 端到端浏览器自动化测试、恢复类测试尚未建立（当前以集成测试 + 真实 HTTP 冒烟 + Docker 部署人工冒烟脚本验证）；WB-R1 古风水墨 UI 与新增前端逻辑未经真实浏览器验证（未构建、未重启服务）；
+- 端到端浏览器自动化测试、恢复类测试尚未建立（当前以集成测试 + 真实 HTTP 冒烟 + Docker 部署人工冒烟脚本验证）；古风水墨 UI 已重建部署于 `local-dev`，仍无自动化浏览器 E2E（待 Owner 浏览器复验）；
 - 旧 `apps/web/src/archive.ts` 仍保留但不再被路由页面引用；
 - `apps/api` 新增 `@lifeos/permissions` 工作空间链接（`pnpm-lock.yaml` 手工追加，已由 `pnpm install --frozen-lockfile` 验证），无新增外部 npm 依赖；
 - `packages/database/drizzle.config.ts` 需要 `DATABASE_URL`，未运行任何 Drizzle 命令；
 - Docker 部署目前仅覆盖 `local-dev`（本机）：`nas-prod` 部署与 `nas-prod` 层配置（HTTPS/TLS 终止、反向代理、外部化凭据管理、资源限额）需 Owner 另行批准；
 - 容器镜像构建依赖本机 runtime 的 `node_modules`（`esbuild`、`vite`）与 `docker build`，尚无 CI 多阶段构建与镜像签名/扫描；无自动备份恢复、监控告警与集中日志；
-- 工作树改动尚未提交，等待 Owner 审阅与提交决策（含 WB-R1 后端/前端/测试/文档改动，见 `WB-R1_REVIEW_REMEDIATION.md`）。
+- WB-R1（`63c8229`、`437115d`、`5973a25`）已提交并推送至 `origin/dev`；WB-R1.1 整改已获 Owner 批准提交（见 `WB-R1.1_REVIEW_REMEDIATION.md`），未推送。
 
 ## 6. 当前运行状态与后续
 
-**当前运行状态（Docker 本地部署，P4-10；不含 WB-R1 改动）：** Compose 项目 `lifeos-local` 保持运行，`http://127.0.0.1:8080` 提供 Web 与 `/api` 反向代理；`lifeos-local-web`、`lifeos-local-api`、`lifeos-local-db` 三个容器 healthy；`lifeos-local-db-init` 与 `lifeos-local-api-init` 已执行完成（exit 0）。数据库为干净演示基线：Owner `owner` / `lifeos-local-demo-2026`，工作空间“个人空间”，5 条合成记录（2 条收件箱、3 条时间轴）与 1 份合成文档。**WB-R1 未构建、未部署：运行中的镜像仍是 P4-10 旧构建，不含新 API（`POST /export`、分页游标、统一权限、readiness 探测）与新古风水墨 UI；旧 Web 与新 API 不可混用。** 启动/停止/重置命令：`pnpm docker:up`、`pnpm docker:down`、`pnpm docker:down -- --reset`（详见 `README.md` 与 `infrastructure/compose/README.md`）。
+**当前运行状态（Docker 本地部署；已按 Owner 批准重建为 WB-R1.1 镜像）：** Compose 项目 `lifeos-local` 保持运行，`http://127.0.0.1:8080` 提供 Web 与 `/api` 反向代理；`lifeos-local-web`、`lifeos-local-api`、`lifeos-local-db` 三个容器 healthy；`lifeos-local-db-init` 与 `lifeos-local-api-init` 已执行完成（exit 0）。数据库为干净演示基线：Owner `owner` / `lifeos-local-demo-2026`，工作空间“个人空间”，5 条合成记录（2 条收件箱、3 条时间轴）与 1 份合成文档。**WB-R1 与 WB-R1.1 已由 Owner 批准依次重建三镜像并重启 `lifeos-local`（数据卷保留、演示数据未重置）；最新镜像包含导出逐对象 READ+EXPORT、时间轴固定时区排序、时间原文保留与导出迟到拦截。** 启动/停止/重置命令：`pnpm docker:up`、`pnpm docker:down`、`pnpm docker:down -- --reset`（详见 `README.md` 与 `infrastructure/compose/README.md`）。
 
 本机一次性 PostgreSQL 18.7 实例 `lifeos_p404_dev` 位于 `127.0.0.1:55432`，供单元/集成测试与 `pnpm start:local` 非 Docker 模式使用（与 Docker 部署的数据库相互独立）。
 

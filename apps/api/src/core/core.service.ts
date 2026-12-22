@@ -169,7 +169,7 @@ function isDatabaseAccessDenied(error: unknown): boolean {
 }
 
 function isTimelineCursor(cursor: UpdatedCursor | TimelineCursor): cursor is TimelineCursor {
-  return 'startDate' in cursor;
+  return 'sortAt' in cursor;
 }
 
 /**
@@ -422,6 +422,28 @@ export class CoreService {
     );
   }
 
+  /**
+   * Export requires both READ (content purpose) and EXPORT (export purpose)
+   * on the individual object. An object-level DENY on either action excludes
+   * the row before it enters any data, formatted copy, manifest, count or
+   * original-file read.
+   */
+  private canExportEntry(authz: Authz, workspaceId: string, record: EntryRecord): boolean {
+    const resource = entryResource(workspaceId, record.id, record.status, record.sensitivity);
+    return (
+      canAccess(authz.context, resource, 'READ', CORE_PURPOSES.contentRead, authz.nowMs) &&
+      canAccess(authz.context, resource, 'EXPORT', CORE_PURPOSES.export, authz.nowMs)
+    );
+  }
+
+  private canExportDocument(authz: Authz, workspaceId: string, record: DocumentRecord): boolean {
+    const resource = documentResource(workspaceId, record.id, record.sensitivity);
+    return (
+      canAccess(authz.context, resource, 'READ', CORE_PURPOSES.contentRead, authz.nowMs) &&
+      canAccess(authz.context, resource, 'EXPORT', CORE_PURPOSES.export, authz.nowMs)
+    );
+  }
+
   private async countEntriesAuthorized(
     client: PoolClient,
     authz: Authz,
@@ -492,7 +514,7 @@ export class CoreService {
         allow: (row) => this.canReadEntry(authz, ctx.workspaceId, row),
         cursorOf: (row) =>
           timeline
-            ? { startDate: row.startDate, updatedAt: row.sortUpdatedAt, id: row.id }
+            ? { sortAt: row.sortTimelineAt, updatedAt: row.sortUpdatedAt, id: row.id }
             : entryUpdatedCursor(row),
       });
       const total = await this.countEntriesAuthorized(client, authz, baseFilter);
@@ -1042,7 +1064,7 @@ export class CoreService {
   /**
    * Full export from a single REPEATABLE READ snapshot. All entries and
    * documents are traversed in cursor batches (no silent truncation) and every
-   * row passes the unified READ policy. Originals are optional; when requested
+   * row must pass both READ and EXPORT policy per object. Originals are optional; when requested
    * each file is read and re-hashed, and any failure aborts the whole export
    * without returning a partial bundle.
    */
@@ -1064,7 +1086,7 @@ export class CoreService {
           ...(entryCursor === undefined ? {} : { cursor: entryCursor }),
         });
         for (const row of page.rows) {
-          if (this.canReadEntry(authz, ctx.workspaceId, row)) {
+          if (this.canExportEntry(authz, ctx.workspaceId, row)) {
             entryRecords.push(row);
           }
         }
@@ -1084,7 +1106,7 @@ export class CoreService {
           ...(documentCursor === undefined ? {} : { cursor: documentCursor }),
         });
         for (const row of page.rows) {
-          if (this.canReadDocument(authz, ctx.workspaceId, row)) {
+          if (this.canExportDocument(authz, ctx.workspaceId, row)) {
             documentRecords.push(row);
           }
         }

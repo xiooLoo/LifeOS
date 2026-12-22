@@ -98,10 +98,84 @@ export function entryDateToPayload(
   return value;
 }
 
+/**
+ * Edit state for an entry's time. Distinguishes three outcomes:
+ * - untouched: the user only changed title/body/sensitivity -> send the full
+ *   original LifeEventTime object verbatim (preserves precision AND rawText);
+ * - modified: the user changed the date text -> send the new calendar string;
+ * - cleared: the user explicitly emptied the date or converted a structured
+ *   value to blank -> send no date (becomes UNKNOWN without rawText).
+ */
+export type EntryTimeDraft = {
+  readonly original: LifeEventTime;
+  readonly text: string;
+  readonly structured: LifeEventTime | null;
+  readonly touched: boolean;
+  readonly cleared: boolean;
+};
+
+export function createEntryTimeDraft(time: LifeEventTime): EntryTimeDraft {
+  const input = entryDateForInput(time);
+  if (typeof input === 'string') {
+    return {
+      original: time,
+      text: input,
+      structured: null,
+      touched: false,
+      cleared: false,
+    };
+  }
+  return {
+    original: time,
+    text: '',
+    structured: input,
+    touched: false,
+    cleared: false,
+  };
+}
+
+export function updateEntryTimeText(draft: EntryTimeDraft, text: string): EntryTimeDraft {
+  if (draft.structured !== null) {
+    return draft;
+  }
+  return {
+    ...draft,
+    text,
+    touched: true,
+    cleared: text.trim() === '',
+  };
+}
+
+export function clearEntryTimeStructured(draft: EntryTimeDraft): EntryTimeDraft {
+  return {
+    ...draft,
+    text: '',
+    structured: null,
+    touched: true,
+    cleared: true,
+  };
+}
+
+export function entryTimeDraftToPayload(draft: EntryTimeDraft): string | LifeEventTime | undefined {
+  if (draft.structured !== null) {
+    return draft.structured;
+  }
+  if (!draft.touched) {
+    return draft.original;
+  }
+  if (draft.cleared) {
+    return undefined;
+  }
+  const trimmed = draft.text.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
 export type EntryEditForm = {
   title: string;
   body: string;
-  date: string | LifeEventTime;
+  date?: string | LifeEventTime;
+  /** Preferred form state; when present it takes precedence over `date`. */
+  timeDraft?: EntryTimeDraft;
   sensitivity: 1 | 2 | 3;
 };
 
@@ -118,7 +192,10 @@ export function buildEntryEditPayload(
   editing: EntrySummary,
   form: EntryEditForm,
 ): EntryEditPayload {
-  const date = entryDateToPayload(form.date);
+  const date =
+    form.timeDraft !== undefined
+      ? entryTimeDraftToPayload(form.timeDraft)
+      : entryDateToPayload(form.date ?? '');
   return {
     version: editing.version,
     title: form.title.trim(),
@@ -151,5 +228,58 @@ export function decideLogoutFailure(status: number): LogoutDecision {
   return {
     cleared: false,
     message: '退出失败：未能确认服务端会话已撤销，请检查服务状态后重试。',
+  };
+}
+
+export type ExportOrigin = {
+  readonly workspaceId: string;
+  readonly sessionKey: string;
+};
+
+export type ExportTicket = {
+  readonly seq: number;
+  readonly workspaceId: string;
+  readonly sessionKey: string;
+};
+
+export type ExportGate = {
+  /** Starts an export request bound to the current session and workspace. */
+  begin(origin: ExportOrigin): ExportTicket;
+  /** True only for the newest export ticket in the same session and workspace. */
+  isCurrent(ticket: ExportTicket, origin: ExportOrigin): boolean;
+  /** Invalidates outstanding exports (workspace switch, logout, unmount). */
+  invalidate(): void;
+};
+
+/**
+ * Session key that changes whenever the authenticated session changes (new
+ * login or logout) or the workspace switch rotates the API context. Used to
+ * bind in-flight export responses so a late response cannot download or
+ * notify under another workspace/session.
+ */
+export function exportSessionKey(
+  session: { csrfToken: string; principal: { id: string } } | null,
+): string {
+  return session === null ? '' : `${session.principal.id}:${session.csrfToken}`;
+}
+
+export function createExportGate(): ExportGate {
+  let seq = 0;
+  return {
+    begin(origin: ExportOrigin): ExportTicket {
+      seq += 1;
+      return { seq, workspaceId: origin.workspaceId, sessionKey: origin.sessionKey };
+    },
+    isCurrent(ticket: ExportTicket, origin: ExportOrigin): boolean {
+      return (
+        ticket.seq === seq &&
+        ticket.workspaceId === origin.workspaceId &&
+        ticket.sessionKey === origin.sessionKey &&
+        origin.sessionKey !== ''
+      );
+    },
+    invalidate(): void {
+      seq += 1;
+    },
   };
 }

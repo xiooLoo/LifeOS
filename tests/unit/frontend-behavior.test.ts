@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { EntrySummary, LifeEventTime } from '../../packages/contracts/src/index.ts';
 import {
   buildEntryEditPayload,
+  clearEntryTimeStructured,
+  createEntryTimeDraft,
+  createExportGate,
   createIdempotencyScope,
   createRequestGate,
   decideLogoutFailure,
   entryDateForInput,
   entryDateToPayload,
+  exportSessionKey,
   needsSensitivityConfirm,
+  updateEntryTimeText,
 } from '../../apps/web/src/behavior.ts';
 import { almanacFor, chineseDate, chineseNumber } from '../../apps/web/src/almanac.ts';
 import { parseUpdateEntryBody } from '../../apps/api/src/core/validation.ts';
@@ -321,5 +326,210 @@ describe('almanac helpers (ink-wash UI content)', () => {
       expect(firstHalf.verseSource.length).toBeGreaterThan(0);
       expect(firstHalf.solarTerm).not.toBe(secondHalf.solarTerm);
     }
+  });
+});
+
+describe('time rawText preservation across edit states (untouched / modified / cleared)', () => {
+  const withRawText: { label: string; time: LifeEventTime }[] = [
+    {
+      label: 'YEAR',
+      time: {
+        precision: 'YEAR',
+        startDate: '2018-01-01',
+        endDateExclusive: '2019-01-01',
+        rawText: '约在2018年',
+      },
+    },
+    {
+      label: 'MONTH',
+      time: {
+        precision: 'MONTH',
+        startDate: '2026-03-01',
+        endDateExclusive: '2026-04-01',
+        rawText: '丙午年杏月',
+      },
+    },
+    {
+      label: 'DAY',
+      time: {
+        precision: 'DAY',
+        startDate: '2026-03-21',
+        endDateExclusive: '2026-03-22',
+        rawText: '谷雨那天',
+      },
+    },
+    {
+      label: 'UNKNOWN',
+      time: { precision: 'UNKNOWN', rawText: '学生时代' },
+    },
+    {
+      label: 'INSTANT',
+      time: {
+        precision: 'INSTANT',
+        occurredAt: '2026-03-21T08:30:00.123Z',
+        timezone: 'Asia/Shanghai',
+        rawText: '清晨落笔',
+      },
+    },
+    {
+      label: 'INTERVAL',
+      time: {
+        precision: 'INTERVAL',
+        rawText: '那年冬天',
+        startDate: '2021-12-01',
+        endDateExclusive: '2022-03-01',
+      },
+    },
+  ];
+
+  it('keeps the complete time object and rawText when only the title changes (all six precisions)', () => {
+    for (const { label, time } of withRawText) {
+      const entry = makeEntry({ title: `原标题·${label}`, time });
+      const draft = createEntryTimeDraft(time);
+      const payload = buildEntryEditPayload(entry, {
+        title: `只改标题·${label}`,
+        body: entry.body,
+        timeDraft: draft,
+        sensitivity: 2,
+      });
+      expect(payload.title).toBe(`只改标题·${label}`);
+      expect(payload.date, label).toEqual(time);
+      const parsed = parseUpdateEntryBody(payload);
+      expect(parsed.ok, label).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.value.time, label).toEqual(time);
+      }
+    }
+  });
+
+  it('replaces the date and drops stale rawText only after the date text is modified', () => {
+    const yearTime: LifeEventTime = {
+      precision: 'YEAR',
+      startDate: '2018-01-01',
+      endDateExclusive: '2019-01-01',
+      rawText: '约在2018年',
+    };
+    const entry = makeEntry({ time: yearTime });
+    const modified = updateEntryTimeText(createEntryTimeDraft(yearTime), '2019');
+    const payload = buildEntryEditPayload(entry, {
+      title: entry.title,
+      body: entry.body,
+      timeDraft: modified,
+      sensitivity: 2,
+    });
+    expect(payload.date).toBe('2019');
+    const parsed = parseUpdateEntryBody(payload);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.time).toEqual({
+        precision: 'YEAR',
+        startDate: '2019-01-01',
+        endDateExclusive: '2020-01-01',
+      });
+    }
+
+    // Changing a calendar date to a different precision is allowed through the text input.
+    const asDay = updateEntryTimeText(createEntryTimeDraft(yearTime), '2020-05-06');
+    const dayPayload = buildEntryEditPayload(entry, {
+      title: entry.title,
+      body: entry.body,
+      timeDraft: asDay,
+      sensitivity: 2,
+    });
+    const parsedDay = parseUpdateEntryBody(dayPayload);
+    expect(parsedDay.ok).toBe(true);
+    if (parsedDay.ok) {
+      expect(parsedDay.value.time).toEqual({
+        precision: 'DAY',
+        startDate: '2020-05-06',
+        endDateExclusive: '2020-05-07',
+      });
+    }
+  });
+
+  it('clears the time explicitly for UNKNOWN + rawText and structured precisions', () => {
+    const unknownTime: LifeEventTime = { precision: 'UNKNOWN', rawText: '学生时代' };
+    const unknownEntry = makeEntry({ time: unknownTime });
+    const clearedUnknown = updateEntryTimeText(createEntryTimeDraft(unknownTime), '   ');
+    const unknownPayload = buildEntryEditPayload(unknownEntry, {
+      title: unknownEntry.title,
+      body: unknownEntry.body,
+      timeDraft: clearedUnknown,
+      sensitivity: 2,
+    });
+    expect('date' in unknownPayload).toBe(false);
+    const parsedUnknown = parseUpdateEntryBody(unknownPayload);
+    expect(parsedUnknown.ok).toBe(true);
+    if (parsedUnknown.ok) {
+      expect(parsedUnknown.value.time).toEqual({ precision: 'UNKNOWN' });
+    }
+
+    const instantTime: LifeEventTime = {
+      precision: 'INSTANT',
+      occurredAt: '2026-03-21T08:30:00.123Z',
+      timezone: 'Asia/Shanghai',
+      rawText: '清晨落笔',
+    };
+    const instantEntry = makeEntry({ time: instantTime });
+    const clearedInstant = clearEntryTimeStructured(createEntryTimeDraft(instantTime));
+    expect(clearedInstant.cleared).toBe(true);
+    const instantPayload = buildEntryEditPayload(instantEntry, {
+      title: instantEntry.title,
+      body: instantEntry.body,
+      timeDraft: clearedInstant,
+      sensitivity: 2,
+    });
+    expect('date' in instantPayload).toBe(false);
+    const parsedInstant = parseUpdateEntryBody(instantPayload);
+    expect(parsedInstant.ok).toBe(true);
+    if (parsedInstant.ok) {
+      expect(parsedInstant.value.time).toEqual({ precision: 'UNKNOWN' });
+    }
+  });
+});
+
+describe('export download gate (late response after workspace/session change)', () => {
+  const session = { csrfToken: 'csrf-a', principal: { id: 'owner-1' } };
+  const otherSession = { csrfToken: 'csrf-b', principal: { id: 'owner-1' } };
+
+  it('blocks a late response after A→B→A even when the workspace id is the same again', () => {
+    const gate = createExportGate();
+    const originA = { workspaceId: 'ws-A', sessionKey: exportSessionKey(session) };
+    const originB = { workspaceId: 'ws-B', sessionKey: exportSessionKey(session) };
+    const ticket = gate.begin(originA);
+    expect(gate.isCurrent(ticket, originA)).toBe(true);
+
+    // Switch A → B invalidates; switching B → A issues a new sequence.
+    gate.invalidate();
+    expect(gate.isCurrent(ticket, originB)).toBe(false);
+    gate.invalidate();
+    expect(gate.isCurrent(ticket, originA)).toBe(false);
+
+    const nextTicket = gate.begin(originA);
+    expect(gate.isCurrent(nextTicket, originA)).toBe(true);
+    expect(gate.isCurrent(ticket, originA)).toBe(false);
+  });
+
+  it('blocks a late response after logout or session replacement', () => {
+    const gate = createExportGate();
+    const origin = { workspaceId: 'ws-A', sessionKey: exportSessionKey(session) };
+    const ticket = gate.begin(origin);
+
+    const loggedOut = { workspaceId: 'ws-A', sessionKey: exportSessionKey(null) };
+    expect(gate.isCurrent(ticket, loggedOut)).toBe(false);
+
+    const replaced = { workspaceId: 'ws-A', sessionKey: exportSessionKey(otherSession) };
+    expect(gate.isCurrent(ticket, replaced)).toBe(false);
+    expect(gate.isCurrent(ticket, origin)).toBe(true);
+
+    gate.invalidate();
+    expect(gate.isCurrent(ticket, origin)).toBe(false);
+  });
+
+  it('ignores an empty session key so unauthenticated origins never accept a download', () => {
+    const gate = createExportGate();
+    const unauthenticated = { workspaceId: 'ws-A', sessionKey: exportSessionKey(null) };
+    const ticket = gate.begin(unauthenticated);
+    expect(gate.isCurrent(ticket, unauthenticated)).toBe(false);
   });
 });

@@ -17,6 +17,13 @@ export type SensitivityLevel = 0 | 1 | 2 | 3 | 4;
 
 export type TimePrecision = 'UNKNOWN' | 'YEAR' | 'MONTH' | 'DAY' | 'INSTANT' | 'INTERVAL';
 
+/**
+ * Fixed display timezone for event-time formatting, timeline grouping and
+ * timeline ordering/cursors (must match the SQL `Asia/Shanghai` expression in
+ * packages/database/src/core-repository.ts).
+ */
+export const DISPLAY_TIMEZONE = 'Asia/Shanghai';
+
 export type LifeEventTime =
   | { precision: 'UNKNOWN'; rawText?: string }
   | {
