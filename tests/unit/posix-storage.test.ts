@@ -78,9 +78,9 @@ describe('PosixStorageAdapter', () => {
   });
 
   it('rejects empty, oversized and non-buffer chunks and cleans staging', async () => {
-    await expect(
-      adapter.stage({ workspaceId: WORKSPACE_ID, chunks: chunksOf() }),
-    ).rejects.toThrow(/Empty objects/);
+    await expect(adapter.stage({ workspaceId: WORKSPACE_ID, chunks: chunksOf() })).rejects.toThrow(
+      /Empty objects/,
+    );
     await expect(
       adapter.stage({
         workspaceId: WORKSPACE_ID,
@@ -102,8 +102,12 @@ describe('PosixStorageAdapter', () => {
       workspaceId: WORKSPACE_ID,
       chunks: chunksOf(Buffer.from('demo')),
     });
-    await expect(adapter.promote(staged.stagingId, '../escape')).rejects.toThrow(/Invalid storage key/);
-    await expect(adapter.promote(staged.stagingId, 'a/../b')).rejects.toThrow(/Invalid storage key/);
+    await expect(adapter.promote(staged.stagingId, '../escape')).rejects.toThrow(
+      /Invalid storage key/,
+    );
+    await expect(adapter.promote(staged.stagingId, 'a/../b')).rejects.toThrow(
+      /Invalid storage key/,
+    );
 
     await adapter.promote(staged.stagingId, 'a/b');
     expect(await adapter.stat('a/b')).not.toBeNull();

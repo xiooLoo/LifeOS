@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resetTestDatabase } from './helpers/test-db-guard.ts';
 import { Pool } from 'pg';
 import {
   createGrant,
@@ -18,7 +19,6 @@ import {
   revokeGrant,
   revokeMembership,
   revokeSession,
-  setPrincipalStatus,
   touchSession,
   updateMembershipRole,
   withIdentityTransaction,
@@ -146,18 +146,13 @@ async function expectPgError(promise: Promise<unknown>, code: string): Promise<v
 }
 
 beforeEach(async () => {
-  await migratorPool.query(
-    'truncate table iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade',
-  );
+  await resetTestDatabase(migratorPool, 'IAM');
   await seedFixtures();
 });
 
 afterEach(async () => {
   // Leave the disposable database empty so local one-command startup can bootstrap/seeded fresh.
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
 });
 
 describe('T01 schema objects', () => {
@@ -404,6 +399,9 @@ describe('T07 owner capabilities', () => {
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       });
       expect(grant.effect).toBe('ALLOW');
+      // pg does not parse custom enum arrays; the repository casts to text[]
+      // so authorization code always receives a real JS array.
+      expect(grant.actions).toEqual(['READ']);
 
       const workspace = await renameWorkspace(client, WORKSPACE_A_ID, 'Personal Renamed');
       expect(workspace?.name).toBe('Personal Renamed');

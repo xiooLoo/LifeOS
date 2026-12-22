@@ -16,7 +16,10 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        HealthModule,
+        HealthModule.register({
+          pool: options.auth.pool,
+          ...(options.core === undefined ? {} : { storage: options.core.storage }),
+        }),
         AuthModule.register(options.auth),
         ...(options.core === undefined ? [] : [CoreModule.register(options.core)]),
       ],

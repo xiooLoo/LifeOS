@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
 import type {
   AuditEvent,
   DashboardSummary,
@@ -7,30 +7,62 @@ import type {
   EntryStatus,
   EntrySummary,
   ExportBundle,
+  ExportedDocument,
   LifeEventTime,
+  PagedResult,
   SearchResult,
+  SensitivityLevel,
 } from '@lifeos/contracts';
+import {
+  canAccess,
+  canAccessWorkspace,
+  type AccessContext,
+  type Action,
+  type Grant as PolicyGrant,
+  type Resource,
+  type ResourceType,
+} from '@lifeos/permissions';
 import type { StoragePort } from '@lifeos/storage';
 import {
   appendAudit,
   archiveEntry as repoArchiveEntry,
-  countDocuments,
-  countEntries,
+  countDocumentsMatching,
+  countEntriesMatching,
   createDocumentWithVersion,
   createEntry as repoCreateEntry,
+  entryMatchesInput,
   findDocumentById,
   findEntryById,
   listAudit,
-  listDocuments,
-  listEntries,
+  listDocumentsPage,
+  listEntriesPage,
   softDeleteEntry,
   updateEntry as repoUpdateEntry,
   type DocumentRecord,
   type EntryRecord,
+  type PageResult,
+  type TimelineCursor,
+  type UpdatedCursor,
 } from '@lifeos/database/core-repository';
-import { withIdentityTransaction } from '@lifeos/database/iam-repository';
+import {
+  findMembership,
+  findPrincipalById,
+  findSessionById,
+  findWorkspaceById,
+  listGrants,
+  setIdentityContext,
+  withIdentityTransaction,
+  type GrantRecord,
+} from '@lifeos/database/iam-repository';
 import type { CoreContext } from './core.context.js';
+import {
+  encodeSearchCursor,
+  encodeTimelineCursor,
+  encodeUpdatedCursor,
+  type SearchCursor,
+} from './cursor.js';
 import { toAuditEvent, toDocumentSummary, toEntrySummary, toTimeColumns } from './entry-mappers.js';
+import { buildExportFormats, buildManifest } from './export-format.js';
 
 export type CoreServiceOptions = {
   pool: Pool;
@@ -61,9 +93,199 @@ export type DownloadedDocument = {
   mimeType: string;
 };
 
+export type EntryListFilter = {
+  status?: EntryStatus;
+  query?: string;
+  limit: number;
+  cursor?: UpdatedCursor | TimelineCursor;
+};
+
+export type DocumentListOptions = {
+  limit: number;
+  cursor?: UpdatedCursor;
+};
+
+export type SearchOptions = {
+  limit: number;
+  cursor?: SearchCursor;
+};
+
+export type ExportOptions = {
+  includeOriginals: boolean;
+};
+
+/**
+ * Authorization purposes bound into every policy decision. Non-owner subjects
+ * (AGENT / INTEGRATION) are denied unless an explicit grant carries the exact
+ * purpose, action, resource and sensitivity ceiling.
+ */
+export const CORE_PURPOSES = {
+  contentRead: 'core.content.read',
+  contentWrite: 'core.content.write',
+  auditRead: 'core.audit.read',
+  export: 'core.export',
+} as const;
+
 export class CoreNotFoundError extends Error {}
 export class CoreConflictError extends Error {}
 export class CoreDocumentError extends Error {}
+export class CoreForbiddenError extends Error {}
+export class CoreIdempotencyError extends Error {}
+export class CoreValidationError extends Error {}
+export class CoreExportError extends Error {}
+
+type Authz = {
+  context: AccessContext;
+  nowMs: number;
+  /** Mirrors the owner branch of @lifeos/permissions (optimization hint only). */
+  isOwner: boolean;
+  hasGrants: boolean;
+};
+
+type AuthorizedPageParams<Row, CursorT> = {
+  limit: number;
+  initialCursor: CursorT | undefined;
+  fetch: (limit: number, cursor: CursorT | undefined) => Promise<PageResult<Row>>;
+  allow: (row: Row) => boolean;
+  cursorOf: (row: Row) => CursorT;
+};
+
+type ScanParams<Row, CursorT> = {
+  fetch: (limit: number, cursor: CursorT | undefined) => Promise<PageResult<Row>>;
+  allow: (row: Row) => boolean;
+  cursorOf: (row: Row) => CursorT;
+};
+
+const PAGE_SCAN_SIZE = 200;
+const EXPORT_BATCH_SIZE = 200;
+
+function isDatabaseAccessDenied(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error as { code?: unknown }).code === '42501'
+  );
+}
+
+function isTimelineCursor(cursor: UpdatedCursor | TimelineCursor): cursor is TimelineCursor {
+  return 'startDate' in cursor;
+}
+
+/**
+ * Filters rows through the unified policy while preserving stable keyset
+ * pagination: denied rows never appear, and the cursor always advances past
+ * every scanned row so nothing is skipped or duplicated between pages.
+ */
+async function collectAuthorizedPage<Row, CursorT>(
+  params: AuthorizedPageParams<Row, CursorT>,
+): Promise<{ items: Row[]; nextCursor: CursorT | null }> {
+  const accepted: Row[] = [];
+  let cursor = params.initialCursor;
+  for (;;) {
+    const page = await params.fetch(params.limit + 1, cursor);
+    let last: Row | undefined;
+    for (const row of page.rows) {
+      last = row;
+      if (params.allow(row)) {
+        accepted.push(row);
+        if (accepted.length > params.limit) {
+          accepted.pop();
+          const boundary = accepted[accepted.length - 1];
+          return {
+            items: accepted,
+            nextCursor: boundary === undefined ? null : params.cursorOf(boundary),
+          };
+        }
+      }
+    }
+    if (!page.hasMore || last === undefined) {
+      return { items: accepted, nextCursor: null };
+    }
+    cursor = params.cursorOf(last);
+  }
+}
+
+async function scanAllAuthorized<Row, CursorT>(params: ScanParams<Row, CursorT>): Promise<number> {
+  let count = 0;
+  let cursor: CursorT | undefined;
+  for (;;) {
+    const page = await params.fetch(PAGE_SCAN_SIZE, cursor);
+    for (const row of page.rows) {
+      if (params.allow(row)) {
+        count += 1;
+      }
+    }
+    const last = page.rows[page.rows.length - 1];
+    if (!page.hasMore || last === undefined) {
+      return count;
+    }
+    cursor = params.cursorOf(last);
+  }
+}
+
+function entryUpdatedCursor(row: EntryRecord): UpdatedCursor {
+  return { updatedAt: row.sortUpdatedAt, id: row.id };
+}
+
+function documentUpdatedCursor(row: DocumentRecord): UpdatedCursor {
+  return { updatedAt: row.sortUpdatedAt, id: row.id };
+}
+
+function entryResource(
+  workspaceId: string,
+  entryId: string,
+  status: EntryStatus,
+  sensitivity: number,
+): Resource {
+  return {
+    workspaceId,
+    type: status === 'ARCHIVED' ? 'EVENT' : 'INBOX',
+    id: entryId,
+    sensitivity: sensitivity as SensitivityLevel,
+  };
+}
+
+function documentResource(workspaceId: string, documentId: string, sensitivity: number): Resource {
+  return {
+    workspaceId,
+    type: 'DOCUMENT',
+    id: documentId,
+    sensitivity: sensitivity as SensitivityLevel,
+  };
+}
+
+const POLICY_RESOURCE_TYPES: readonly ResourceType[] = [
+  'EVENT',
+  'INBOX',
+  'DOCUMENT',
+  'MEMORY',
+  'AUDIT',
+  'EXPORT',
+  'WORKSPACE',
+];
+const POLICY_ACTIONS: readonly Action[] = ['READ', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT'];
+
+function toPolicyGrant(record: GrantRecord): PolicyGrant | null {
+  if (!POLICY_RESOURCE_TYPES.includes(record.resourceType as ResourceType)) {
+    return null;
+  }
+  const actions = record.actions.filter((action): action is Action =>
+    POLICY_ACTIONS.includes(action as Action),
+  );
+  return {
+    principalId: record.principalId,
+    workspaceId: record.workspaceId,
+    resourceType: record.resourceType as ResourceType,
+    resourceId: record.resourceId,
+    actions,
+    purpose: record.purpose,
+    maxSensitivity: record.maxSensitivity,
+    effect: record.effect,
+    expiresAt: record.expiresAt.getTime(),
+    revokedAt: record.revokedAt === null ? null : record.revokedAt.getTime(),
+  };
+}
 
 async function* singleChunk(content: Buffer): AsyncIterable<Uint8Array> {
   yield content;
@@ -84,40 +306,217 @@ export class CoreService {
     return this.maxUploadBytes;
   }
 
-  private withContext<T>(ctx: CoreContext, fn: (client: Parameters<typeof findEntryById>[0]) => Promise<T>): Promise<T> {
+  /**
+   * Runs `fn` inside an identity transaction after loading the full access
+   * context (principal, workspace ownership, membership, session and grants)
+   * from trusted database state. Every content read/write below authorizes
+   * through @lifeos/permissions; subjects without a matching ALLOW are denied.
+   */
+  private withAuthz<T>(
+    ctx: CoreContext,
+    fn: (client: PoolClient, authz: Authz) => Promise<T>,
+  ): Promise<T> {
     return withIdentityTransaction(
       this.pool,
       { principalId: ctx.session.principal.id, workspaceId: ctx.workspaceId },
-      fn,
+      async (client) => {
+        const authz = await this.loadAuthz(client, ctx);
+        return fn(client, authz);
+      },
     );
+  }
+
+  /** Repeatable-read snapshot transaction used by full exports. */
+  private async withSnapshot<T>(
+    ctx: CoreContext,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('begin isolation level repeatable read');
+      await setIdentityContext(client, {
+        principalId: ctx.session.principal.id,
+        workspaceId: ctx.workspaceId,
+      });
+      const result = await fn(client);
+      await client.query('commit');
+      return result;
+    } catch (error) {
+      try {
+        await client.query('rollback');
+      } catch {
+        // Preserve the original error.
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async loadAuthz(client: PoolClient, ctx: CoreContext): Promise<Authz> {
+    const nowMs = Date.now();
+    const principalId = ctx.session.principal.id;
+    // pg clients cannot run concurrent queries; load sequentially.
+    const principal = await findPrincipalById(client, principalId);
+    const workspace = await findWorkspaceById(client, ctx.workspaceId);
+    const membership = await findMembership(client, ctx.workspaceId, principalId);
+    const session = await findSessionById(client, ctx.session.sessionId);
+    const grants = await listGrants(client, ctx.workspaceId);
+    const policyGrants: PolicyGrant[] = [];
+    for (const grant of grants) {
+      const mapped = toPolicyGrant(grant);
+      if (mapped !== null) {
+        policyGrants.push(mapped);
+      }
+    }
+    const context: AccessContext = {
+      principal: {
+        id: principalId,
+        type: principal?.principalType ?? ctx.session.principal.type,
+        active: principal !== null && principal.status === 'ACTIVE',
+      },
+      workspace: {
+        id: ctx.workspaceId,
+        ownerId: workspace?.ownerPrincipalId ?? '',
+        active: workspace !== null && workspace.status === 'ACTIVE',
+      },
+      membership: {
+        principalId,
+        workspaceId: ctx.workspaceId,
+        active: membership !== null && membership.status === 'ACTIVE',
+        revokedAt: membership?.revokedAt == null ? null : membership.revokedAt.getTime(),
+      },
+      session: {
+        principalId,
+        expiresAt: ctx.session.expiresAt.getTime(),
+        revokedAt:
+          session === null
+            ? nowMs
+            : session.revokedAt === null
+              ? null
+              : session.revokedAt.getTime(),
+      },
+      grants: policyGrants,
+    };
+    const isOwner = context.principal.type === 'OWNER' && context.workspace.ownerId === principalId;
+    return { context, nowMs, isOwner, hasGrants: grants.length > 0 };
+  }
+
+  private canReadEntry(authz: Authz, workspaceId: string, record: EntryRecord): boolean {
+    return canAccess(
+      authz.context,
+      entryResource(workspaceId, record.id, record.status, record.sensitivity),
+      'READ',
+      CORE_PURPOSES.contentRead,
+      authz.nowMs,
+    );
+  }
+
+  private canReadDocument(authz: Authz, workspaceId: string, record: DocumentRecord): boolean {
+    return canAccess(
+      authz.context,
+      documentResource(workspaceId, record.id, record.sensitivity),
+      'READ',
+      CORE_PURPOSES.contentRead,
+      authz.nowMs,
+    );
+  }
+
+  private async countEntriesAuthorized(
+    client: PoolClient,
+    authz: Authz,
+    filter: { workspaceId: string; status?: EntryStatus; query?: string },
+  ): Promise<number> {
+    if (authz.isOwner && !authz.hasGrants) {
+      return countEntriesMatching(client, filter);
+    }
+    return scanAllAuthorized<EntryRecord, UpdatedCursor>({
+      fetch: (limit, cursor) =>
+        listEntriesPage(client, {
+          ...filter,
+          timeline: false,
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+      allow: (row) => this.canReadEntry(authz, filter.workspaceId, row),
+      cursorOf: entryUpdatedCursor,
+    });
+  }
+
+  private async countDocumentsAuthorized(
+    client: PoolClient,
+    authz: Authz,
+    filter: { workspaceId: string; query?: string },
+  ): Promise<number> {
+    if (authz.isOwner && !authz.hasGrants) {
+      return countDocumentsMatching(client, filter);
+    }
+    return scanAllAuthorized<DocumentRecord, UpdatedCursor>({
+      fetch: (limit, cursor) =>
+        listDocumentsPage(client, {
+          ...filter,
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+      allow: (row) => this.canReadDocument(authz, filter.workspaceId, row),
+      cursorOf: documentUpdatedCursor,
+    });
   }
 
   // -------------------------------------------------------------------------
   // Entries
   // -------------------------------------------------------------------------
 
-  async listEntries(
-    ctx: CoreContext,
-    filter: { status?: EntryStatus; query?: string },
-  ): Promise<EntrySummary[]> {
-    const rows = await this.withContext(ctx, (client) =>
-      listEntries(client, {
+  async listEntries(ctx: CoreContext, filter: EntryListFilter): Promise<PagedResult<EntrySummary>> {
+    // Archived entries form the life timeline and are ordered by event time.
+    const timeline = filter.status === 'ARCHIVED';
+    if (filter.cursor !== undefined && isTimelineCursor(filter.cursor) !== timeline) {
+      throw new CoreValidationError('游标与列表排序方式不匹配。');
+    }
+    return this.withAuthz(ctx, async (client, authz) => {
+      const baseFilter = {
         workspaceId: ctx.workspaceId,
         ...(filter.status === undefined ? {} : { status: filter.status }),
         ...(filter.query === undefined ? {} : { query: filter.query }),
-        limit: 200,
-      }),
-    );
-    return rows.map(toEntrySummary);
+      };
+      const page = await collectAuthorizedPage<EntryRecord, UpdatedCursor | TimelineCursor>({
+        limit: filter.limit,
+        initialCursor: filter.cursor,
+        fetch: (limit, cursor) =>
+          listEntriesPage(client, {
+            ...baseFilter,
+            timeline,
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        allow: (row) => this.canReadEntry(authz, ctx.workspaceId, row),
+        cursorOf: (row) =>
+          timeline
+            ? { startDate: row.startDate, updatedAt: row.sortUpdatedAt, id: row.id }
+            : entryUpdatedCursor(row),
+      });
+      const total = await this.countEntriesAuthorized(client, authz, baseFilter);
+      let nextCursor: string | null = null;
+      if (page.nextCursor !== null) {
+        nextCursor = isTimelineCursor(page.nextCursor)
+          ? encodeTimelineCursor(page.nextCursor)
+          : encodeUpdatedCursor('entries', page.nextCursor);
+      }
+      return { items: page.items.map(toEntrySummary), nextCursor, total };
+    });
   }
 
   async getEntry(ctx: CoreContext, entryId: string): Promise<EntrySummary> {
-    const row = await this.withContext(ctx, (client) =>
-      findEntryById(client, ctx.workspaceId, entryId),
-    );
-    if (row === null) {
-      throw new CoreNotFoundError('记录不存在或已删除。');
-    }
+    const row = await this.withAuthz(ctx, async (client, authz) => {
+      const found = await findEntryById(client, ctx.workspaceId, entryId);
+      if (found === null) {
+        throw new CoreNotFoundError('记录不存在或已删除。');
+      }
+      if (!this.canReadEntry(authz, ctx.workspaceId, found)) {
+        throw new CoreForbiddenError('无权访问该记录。');
+      }
+      return found;
+    });
     return toEntrySummary(row);
   }
 
@@ -126,15 +525,27 @@ export class CoreService {
     draft: EntryDraft,
     idempotencyKey: string | null,
   ): Promise<EntrySummary> {
-    return this.withContext(ctx, async (client) => {
-      const result = await repoCreateEntry(client, {
+    return this.withAuthz(ctx, async (client, authz) => {
+      const collection: Resource = {
+        workspaceId: ctx.workspaceId,
+        type: 'INBOX',
+        id: ctx.workspaceId,
+        sensitivity: draft.sensitivity as SensitivityLevel,
+      };
+      if (
+        !canAccess(authz.context, collection, 'CREATE', CORE_PURPOSES.contentWrite, authz.nowMs)
+      ) {
+        throw new CoreForbiddenError('无权在当前空间创建记录。');
+      }
+      const repoInput = {
         workspaceId: ctx.workspaceId,
         title: draft.title,
         body: draft.body,
         time: toTimeColumns(draft.time),
         sensitivity: draft.sensitivity,
         ...(idempotencyKey === null ? {} : { idempotencyKey }),
-      });
+      };
+      const result = await repoCreateEntry(client, repoInput);
       if (result.created) {
         await appendAudit(client, {
           workspaceId: ctx.workspaceId,
@@ -143,6 +554,13 @@ export class CoreService {
           resourceId: result.entry.id,
           metadata: { status: 'INBOX' },
         });
+        return toEntrySummary(result.entry);
+      }
+      if (result.existingDeleted === true) {
+        throw new CoreIdempotencyError('该幂等键对应的记录已被删除，不能通过重放创建恢复。');
+      }
+      if (!entryMatchesInput(result.entry, repoInput)) {
+        throw new CoreIdempotencyError('该幂等键已用于不同内容的记录，请使用新的幂等键。');
       }
       return toEntrySummary(result.entry);
     });
@@ -153,7 +571,35 @@ export class CoreService {
     entryId: string,
     draft: EntryUpdateDraft,
   ): Promise<EntrySummary> {
-    return this.withContext(ctx, async (client) => {
+    return this.withAuthz(ctx, async (client, authz) => {
+      const existing = await findEntryById(client, ctx.workspaceId, entryId);
+      if (existing === null) {
+        throw new CoreNotFoundError('记录不存在或已删除。');
+      }
+      const currentResource = entryResource(
+        ctx.workspaceId,
+        existing.id,
+        existing.status,
+        existing.sensitivity,
+      );
+      const nextResource = entryResource(
+        ctx.workspaceId,
+        existing.id,
+        existing.status,
+        draft.sensitivity,
+      );
+      if (
+        !canAccess(
+          authz.context,
+          currentResource,
+          'UPDATE',
+          CORE_PURPOSES.contentWrite,
+          authz.nowMs,
+        ) ||
+        !canAccess(authz.context, nextResource, 'UPDATE', CORE_PURPOSES.contentWrite, authz.nowMs)
+      ) {
+        throw new CoreForbiddenError('无权修改该记录。');
+      }
       const updated = await repoUpdateEntry(client, {
         workspaceId: ctx.workspaceId,
         entryId,
@@ -164,8 +610,8 @@ export class CoreService {
         sensitivity: draft.sensitivity,
       });
       if (updated === null) {
-        const existing = await findEntryById(client, ctx.workspaceId, entryId);
-        if (existing === null) {
+        const stillThere = await findEntryById(client, ctx.workspaceId, entryId);
+        if (stillThere === null) {
           throw new CoreNotFoundError('记录不存在或已删除。');
         }
         throw new CoreConflictError('记录已被更新，请刷新后重试。');
@@ -186,16 +632,45 @@ export class CoreService {
     entryId: string,
     expectedVersion: number,
   ): Promise<EntrySummary> {
-    return this.withContext(ctx, async (client) => {
-      const archived = await repoArchiveEntry(
-        client,
+    return this.withAuthz(ctx, async (client, authz) => {
+      const existing = await findEntryById(client, ctx.workspaceId, entryId);
+      if (existing === null) {
+        throw new CoreNotFoundError('记录不存在或已删除。');
+      }
+      const currentResource = entryResource(
         ctx.workspaceId,
-        entryId,
-        expectedVersion,
+        existing.id,
+        existing.status,
+        existing.sensitivity,
       );
+      const archivedResource = entryResource(
+        ctx.workspaceId,
+        existing.id,
+        'ARCHIVED',
+        existing.sensitivity,
+      );
+      if (
+        !canAccess(
+          authz.context,
+          currentResource,
+          'UPDATE',
+          CORE_PURPOSES.contentWrite,
+          authz.nowMs,
+        ) ||
+        !canAccess(
+          authz.context,
+          archivedResource,
+          'UPDATE',
+          CORE_PURPOSES.contentWrite,
+          authz.nowMs,
+        )
+      ) {
+        throw new CoreForbiddenError('无权归档该记录。');
+      }
+      const archived = await repoArchiveEntry(client, ctx.workspaceId, entryId, expectedVersion);
       if (archived === null) {
-        const existing = await findEntryById(client, ctx.workspaceId, entryId);
-        if (existing === null) {
+        const stillThere = await findEntryById(client, ctx.workspaceId, entryId);
+        if (stillThere === null) {
           throw new CoreNotFoundError('记录不存在或已删除。');
         }
         throw new CoreConflictError('记录状态已变化，请刷新后重试。');
@@ -212,11 +687,26 @@ export class CoreService {
   }
 
   async deleteEntry(ctx: CoreContext, entryId: string, expectedVersion: number): Promise<void> {
-    await this.withContext(ctx, async (client) => {
+    await this.withAuthz(ctx, async (client, authz) => {
+      const existing = await findEntryById(client, ctx.workspaceId, entryId);
+      if (existing === null) {
+        throw new CoreNotFoundError('记录不存在或已删除。');
+      }
+      if (
+        !canAccess(
+          authz.context,
+          entryResource(ctx.workspaceId, existing.id, existing.status, existing.sensitivity),
+          'DELETE',
+          CORE_PURPOSES.contentWrite,
+          authz.nowMs,
+        )
+      ) {
+        throw new CoreForbiddenError('无权删除该记录。');
+      }
       const deleted = await softDeleteEntry(client, ctx.workspaceId, entryId, expectedVersion);
       if (deleted === null) {
-        const existing = await findEntryById(client, ctx.workspaceId, entryId);
-        if (existing === null) {
+        const stillThere = await findEntryById(client, ctx.workspaceId, entryId);
+        if (stillThere === null) {
           throw new CoreNotFoundError('记录不存在或已删除。');
         }
         throw new CoreConflictError('记录已被更新，请刷新后重试。');
@@ -232,41 +722,121 @@ export class CoreService {
   }
 
   async dashboard(ctx: CoreContext): Promise<DashboardSummary> {
-    return this.withContext(ctx, async (client) => {
+    return this.withAuthz(ctx, async (client, authz) => {
       // pg 的单个 client 不支持并发查询，顺序执行以避免驱动排队与弃用告警。
-      const inboxCount = await countEntries(client, ctx.workspaceId, 'INBOX');
-      const timelineCount = await countEntries(client, ctx.workspaceId, 'ARCHIVED');
-      const documentCount = await countDocuments(client, ctx.workspaceId);
-      const recent = await listEntries(client, { workspaceId: ctx.workspaceId, limit: 5 });
+      const inboxCount = await this.countEntriesAuthorized(client, authz, {
+        workspaceId: ctx.workspaceId,
+        status: 'INBOX',
+      });
+      const timelineCount = await this.countEntriesAuthorized(client, authz, {
+        workspaceId: ctx.workspaceId,
+        status: 'ARCHIVED',
+      });
+      const documentCount = await this.countDocumentsAuthorized(client, authz, {
+        workspaceId: ctx.workspaceId,
+      });
+      const recent = await collectAuthorizedPage<EntryRecord, UpdatedCursor>({
+        limit: 5,
+        initialCursor: undefined,
+        fetch: (limit, cursor) =>
+          listEntriesPage(client, {
+            workspaceId: ctx.workspaceId,
+            timeline: false,
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        allow: (row) => this.canReadEntry(authz, ctx.workspaceId, row),
+        cursorOf: entryUpdatedCursor,
+      });
       return {
         inboxCount,
         timelineCount,
         documentCount,
-        recent: recent.map(toEntrySummary),
+        recent: recent.items.map(toEntrySummary),
       };
     });
   }
 
-  async search(ctx: CoreContext, query: string): Promise<SearchResult> {
+  async search(ctx: CoreContext, query: string, options: SearchOptions): Promise<SearchResult> {
     const keyword = query.trim();
     if (keyword === '') {
-      return { query: '', entries: [], documents: [] };
+      return {
+        query: '',
+        entries: [],
+        documents: [],
+        nextCursor: null,
+        totals: { entries: 0, documents: 0 },
+      };
     }
-    return this.withContext(ctx, async (client) => {
-      const entries = await listEntries(client, {
+    if (options.cursor !== undefined && options.cursor.query !== keyword) {
+      throw new CoreValidationError('搜索游标与关键词不匹配。');
+    }
+    return this.withAuthz(ctx, async (client, authz) => {
+      const entriesDone = options.cursor?.entries.done === true;
+      const documentsDone = options.cursor?.documents.done === true;
+
+      const entryPage = entriesDone
+        ? { items: [] as EntryRecord[], nextCursor: null as UpdatedCursor | null }
+        : await collectAuthorizedPage<EntryRecord, UpdatedCursor>({
+            limit: options.limit,
+            initialCursor: options.cursor?.entries.after,
+            fetch: (limit, cursor) =>
+              listEntriesPage(client, {
+                workspaceId: ctx.workspaceId,
+                query: keyword,
+                timeline: false,
+                limit,
+                ...(cursor === undefined ? {} : { cursor }),
+              }),
+            allow: (row) => this.canReadEntry(authz, ctx.workspaceId, row),
+            cursorOf: entryUpdatedCursor,
+          });
+
+      const documentPage = documentsDone
+        ? { items: [] as DocumentRecord[], nextCursor: null as UpdatedCursor | null }
+        : await collectAuthorizedPage<DocumentRecord, UpdatedCursor>({
+            limit: options.limit,
+            initialCursor: options.cursor?.documents.after,
+            fetch: (limit, cursor) =>
+              listDocumentsPage(client, {
+                workspaceId: ctx.workspaceId,
+                query: keyword,
+                limit,
+                ...(cursor === undefined ? {} : { cursor }),
+              }),
+            allow: (row) => this.canReadDocument(authz, ctx.workspaceId, row),
+            cursorOf: documentUpdatedCursor,
+          });
+
+      const entryTotal = await this.countEntriesAuthorized(client, authz, {
         workspaceId: ctx.workspaceId,
         query: keyword,
-        limit: 100,
       });
-      const documents = await listDocuments(client, {
+      const documentTotal = await this.countDocumentsAuthorized(client, authz, {
         workspaceId: ctx.workspaceId,
         query: keyword,
-        limit: 100,
       });
+
+      let nextCursor: string | null = null;
+      if (entryPage.nextCursor !== null || documentPage.nextCursor !== null) {
+        nextCursor = encodeSearchCursor({
+          query: keyword,
+          entries:
+            entryPage.nextCursor === null
+              ? { done: true }
+              : { done: false, after: entryPage.nextCursor },
+          documents:
+            documentPage.nextCursor === null
+              ? { done: true }
+              : { done: false, after: documentPage.nextCursor },
+        });
+      }
       return {
         query: keyword,
-        entries: entries.map(toEntrySummary),
-        documents: documents.map(toDocumentSummary),
+        entries: entryPage.items.map(toEntrySummary),
+        documents: documentPage.items.map(toDocumentSummary),
+        nextCursor,
+        totals: { entries: entryTotal, documents: documentTotal },
       };
     });
   }
@@ -275,11 +845,33 @@ export class CoreService {
   // Documents
   // -------------------------------------------------------------------------
 
-  async listDocuments(ctx: CoreContext): Promise<DocumentSummary[]> {
-    const rows = await this.withContext(ctx, (client) =>
-      listDocuments(client, { workspaceId: ctx.workspaceId, limit: 200 }),
-    );
-    return rows.map(toDocumentSummary);
+  async listDocuments(
+    ctx: CoreContext,
+    options: DocumentListOptions,
+  ): Promise<PagedResult<DocumentSummary>> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      const page = await collectAuthorizedPage<DocumentRecord, UpdatedCursor>({
+        limit: options.limit,
+        initialCursor: options.cursor,
+        fetch: (limit, cursor) =>
+          listDocumentsPage(client, {
+            workspaceId: ctx.workspaceId,
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        allow: (row) => this.canReadDocument(authz, ctx.workspaceId, row),
+        cursorOf: documentUpdatedCursor,
+      });
+      const total = await this.countDocumentsAuthorized(client, authz, {
+        workspaceId: ctx.workspaceId,
+      });
+      return {
+        items: page.items.map(toDocumentSummary),
+        nextCursor:
+          page.nextCursor === null ? null : encodeUpdatedCursor('documents', page.nextCursor),
+        total,
+      };
+    });
   }
 
   async createDocument(ctx: CoreContext, input: DocumentUpload): Promise<DocumentSummary> {
@@ -288,6 +880,15 @@ export class CoreService {
     }
     const documentId = randomUUID();
     const storageKey = `workspaces/${ctx.workspaceId}/documents/${documentId}/v1`;
+    const uploadResource = documentResource(ctx.workspaceId, documentId, input.sensitivity);
+    // Authorize before touching the staging area so a denied caller writes nothing.
+    await this.withAuthz(ctx, async (_client, authz) => {
+      if (
+        !canAccess(authz.context, uploadResource, 'CREATE', CORE_PURPOSES.contentWrite, authz.nowMs)
+      ) {
+        throw new CoreForbiddenError('无权上传文档。');
+      }
+    });
     let stagingId: string | null = null;
     try {
       const staged = await this.storage.stage({
@@ -301,7 +902,18 @@ export class CoreService {
       const stored = await this.storage.promote(staged.stagingId, storageKey);
       stagingId = null;
       try {
-        const record = await this.withContext(ctx, async (client) => {
+        const record = await this.withAuthz(ctx, async (client, authz) => {
+          if (
+            !canAccess(
+              authz.context,
+              uploadResource,
+              'CREATE',
+              CORE_PURPOSES.contentWrite,
+              authz.nowMs,
+            )
+          ) {
+            throw new CoreForbiddenError('无权上传文档。');
+          }
           const created = await createDocumentWithVersion(client, {
             documentId,
             workspaceId: ctx.workspaceId,
@@ -342,18 +954,31 @@ export class CoreService {
   }
 
   async downloadDocument(ctx: CoreContext, documentId: string): Promise<DownloadedDocument> {
-    const record: DocumentRecord = await this.withContext(ctx, async (client) => {
+    const record: DocumentRecord = await this.withAuthz(ctx, async (client, authz) => {
       const found = await findDocumentById(client, ctx.workspaceId, documentId);
       if (found === null) {
         throw new CoreNotFoundError('文档不存在或已删除。');
       }
-      await appendAudit(client, {
-        workspaceId: ctx.workspaceId,
-        action: 'DOCUMENT_DOWNLOAD',
-        resourceType: 'DOCUMENT',
-        resourceId: documentId,
-        metadata: { filename: found.filename },
-      });
+      if (!this.canReadDocument(authz, ctx.workspaceId, found)) {
+        throw new CoreForbiddenError('无权下载该文档。');
+      }
+      try {
+        await appendAudit(client, {
+          workspaceId: ctx.workspaceId,
+          action: 'DOCUMENT_DOWNLOAD',
+          resourceType: 'DOCUMENT',
+          resourceId: documentId,
+          metadata: { filename: found.filename },
+        });
+      } catch (error) {
+        // Current RLS only allows OWNER audit inserts. A permitted non-owner
+        // download must not bypass the access trail, so fail closed with 403
+        // instead of surfacing a database error.
+        if (isDatabaseAccessDenied(error)) {
+          throw new CoreForbiddenError('当前数据库策略不允许记录访问审计，已拒绝下载该文档。');
+        }
+        throw error;
+      }
       return found;
     });
     try {
@@ -368,7 +993,12 @@ export class CoreService {
         mimeType: record.mimeType,
       };
     } catch (error) {
-      if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+      if (
+        error !== null &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
         throw new CoreNotFoundError('文档文件不存在。');
       }
       throw error;
@@ -380,40 +1010,158 @@ export class CoreService {
   // -------------------------------------------------------------------------
 
   async listAuditEvents(ctx: CoreContext, limit: number): Promise<AuditEvent[]> {
-    const rows = await this.withContext(ctx, (client) =>
-      listAudit(client, { workspaceId: ctx.workspaceId, limit }),
-    );
-    return rows.map(toAuditEvent);
+    return this.withAuthz(ctx, async (client, authz) => {
+      if (!canAccessWorkspace(authz.context, 'READ', CORE_PURPOSES.auditRead, authz.nowMs)) {
+        throw new CoreForbiddenError('无权查看审计记录。');
+      }
+      const rows = await listAudit(client, { workspaceId: ctx.workspaceId, limit });
+      return rows.map(toAuditEvent);
+    });
   }
 
-  async exportWorkspace(ctx: CoreContext): Promise<ExportBundle> {
-    return this.withContext(ctx, async (client) => {
-      const entries = await listEntries(client, { workspaceId: ctx.workspaceId, limit: 500 });
-      const documents = await listDocuments(client, { workspaceId: ctx.workspaceId, limit: 500 });
+  private async readVerifiedOriginal(record: DocumentRecord): Promise<Buffer> {
+    try {
+      const parts: Buffer[] = [];
+      for await (const chunk of this.storage.open(record.storageKey)) {
+        parts.push(Buffer.from(chunk));
+      }
+      const content = Buffer.concat(parts);
+      const digest = createHash('sha256').update(content).digest('hex');
+      if (content.length !== record.byteSize || digest !== record.sha256) {
+        throw new CoreExportError(`文档「${record.title}」原件校验失败，导出已中止。`);
+      }
+      return content;
+    } catch (error) {
+      if (error instanceof CoreExportError) {
+        throw error;
+      }
+      throw new CoreExportError(`无法读取文档「${record.title}」原件，导出已中止。`);
+    }
+  }
+
+  /**
+   * Full export from a single REPEATABLE READ snapshot. All entries and
+   * documents are traversed in cursor batches (no silent truncation) and every
+   * row passes the unified READ policy. Originals are optional; when requested
+   * each file is read and re-hashed, and any failure aborts the whole export
+   * without returning a partial bundle.
+   */
+  async exportWorkspace(ctx: CoreContext, options: ExportOptions): Promise<ExportBundle> {
+    return this.withSnapshot(ctx, async (client) => {
+      const authz = await this.loadAuthz(client, ctx);
+      if (!canAccessWorkspace(authz.context, 'EXPORT', CORE_PURPOSES.export, authz.nowMs)) {
+        throw new CoreForbiddenError('无权导出该工作空间。');
+      }
+      const exportedAt = new Date().toISOString();
+
+      const entryRecords: EntryRecord[] = [];
+      let entryCursor: UpdatedCursor | undefined;
+      for (;;) {
+        const page = await listEntriesPage(client, {
+          workspaceId: ctx.workspaceId,
+          timeline: false,
+          limit: EXPORT_BATCH_SIZE,
+          ...(entryCursor === undefined ? {} : { cursor: entryCursor }),
+        });
+        for (const row of page.rows) {
+          if (this.canReadEntry(authz, ctx.workspaceId, row)) {
+            entryRecords.push(row);
+          }
+        }
+        const last = page.rows[page.rows.length - 1];
+        if (!page.hasMore || last === undefined) {
+          break;
+        }
+        entryCursor = entryUpdatedCursor(last);
+      }
+
+      const documentRecords: DocumentRecord[] = [];
+      let documentCursor: UpdatedCursor | undefined;
+      for (;;) {
+        const page = await listDocumentsPage(client, {
+          workspaceId: ctx.workspaceId,
+          limit: EXPORT_BATCH_SIZE,
+          ...(documentCursor === undefined ? {} : { cursor: documentCursor }),
+        });
+        for (const row of page.rows) {
+          if (this.canReadDocument(authz, ctx.workspaceId, row)) {
+            documentRecords.push(row);
+          }
+        }
+        const last = page.rows[page.rows.length - 1];
+        if (!page.hasMore || last === undefined) {
+          break;
+        }
+        documentCursor = documentUpdatedCursor(last);
+      }
+
+      const entrySummaries = entryRecords.map(toEntrySummary);
+      const exportedDocuments: ExportedDocument[] = [];
+      for (const record of documentRecords) {
+        const summary = toDocumentSummary(record);
+        if (!options.includeOriginals) {
+          exportedDocuments.push(summary);
+          continue;
+        }
+        const content = await this.readVerifiedOriginal(record);
+        exportedDocuments.push({
+          ...summary,
+          original: {
+            contentBase64: content.toString('base64'),
+            sha256: record.sha256,
+            verified: true,
+          },
+        });
+      }
+
+      const formats = buildExportFormats(entrySummaries, exportedDocuments, {
+        workspaceName: ctx.workspace.name,
+        workspaceId: ctx.workspaceId,
+        exportedAt,
+        includeOriginals: options.includeOriginals,
+      });
+      const manifest = buildManifest({
+        exportId: randomUUID(),
+        exportedAt,
+        workspace: { id: ctx.workspaceId, name: ctx.workspace.name },
+        includeOriginals: options.includeOriginals,
+        entries: entrySummaries,
+        documents: exportedDocuments,
+        formats,
+      });
       await appendAudit(client, {
         workspaceId: ctx.workspaceId,
         action: 'EXPORT_CREATE',
         resourceType: 'EXPORT',
         resourceId: null,
-        metadata: { entries: entries.length, documents: documents.length },
+        metadata: {
+          exportId: manifest.exportId,
+          scope: manifest.scope,
+          originalsIncluded: manifest.originalsIncluded,
+          entries: manifest.counts.entries,
+          documents: manifest.counts.documents,
+        },
       });
-      const mappedEntries: EntrySummary[] = entries.map(toEntrySummary);
       return {
-        exportedAt: new Date().toISOString(),
+        manifest,
         workspace: ctx.workspace,
-        entries: mappedEntries,
-        documents: documents.map(toDocumentSummary),
+        entries: entrySummaries,
+        documents: exportedDocuments,
+        formats,
       };
     });
   }
 
   async readEntry(ctx: CoreContext, entryId: string): Promise<EntryRecord> {
-    const row = await this.withContext(ctx, (client) =>
-      findEntryById(client, ctx.workspaceId, entryId),
-    );
-    if (row === null) {
-      throw new CoreNotFoundError('记录不存在或已删除。');
-    }
-    return row;
+    return this.withAuthz(ctx, async (client, authz) => {
+      const row = await findEntryById(client, ctx.workspaceId, entryId);
+      if (row === null) {
+        throw new CoreNotFoundError('记录不存在或已删除。');
+      }
+      if (!this.canReadEntry(authz, ctx.workspaceId, row)) {
+        throw new CoreForbiddenError('无权访问该记录。');
+      }
+      return row;
+    });
   }
 }

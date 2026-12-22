@@ -57,7 +57,6 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body() body: unknown,
-    @Req() request: RequestLike,
     @Res({ passthrough: true }) reply: ReplyLike,
   ): Promise<ApiSuccess<AuthSessionPayload>> {
     const requestId = createRequestId();

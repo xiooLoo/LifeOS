@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetTestDatabase } from './helpers/test-db-guard.ts';
 import { Pool } from 'pg';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createApiApp } from '../../apps/api/src/app.ts';
@@ -56,9 +57,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migratorPool.query(
-    'truncate table iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade',
-  );
+  await resetTestDatabase(migratorPool, 'IAM');
   owner = await withTransaction(migratorPool, (client) =>
     bootstrapOwner(client, {
       loginName: 'owner',
@@ -80,10 +79,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   // Leave the disposable database empty so local one-command startup can bootstrap/seed fresh.
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
 });
 
 function headerValue(value: string | string[] | undefined): string {

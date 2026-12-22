@@ -115,8 +115,4 @@ export interface StoragePort {
  * POSIX adapter lives in `posix-adapter.ts`; the API creates it with an
  * absolute root directory outside the repository (see P4-06 Gate B review).
  */
-export {
-  PosixStorageAdapter,
-  detectMimeType,
-  type PosixStorageOptions,
-} from './posix-adapter.js';
+export { PosixStorageAdapter, detectMimeType, type PosixStorageOptions } from './posix-adapter.js';

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetTestDatabase } from './helpers/test-db-guard.ts';
 import { Pool } from 'pg';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createApiApp } from '../../apps/api/src/app.ts';
@@ -14,6 +15,7 @@ import type {
   DocumentSummary,
   EntrySummary,
   ExportBundle,
+  PagedResult,
   SearchResult,
 } from '../../packages/contracts/src/index.ts';
 import { bootstrapOwner } from '../../packages/database/src/auth-repository.ts';
@@ -28,7 +30,11 @@ if (!APP_URL || !MIGRATOR_URL) {
   throw new Error('LIFEOS_TEST_APP_URL and LIFEOS_TEST_MIGRATOR_URL are required.');
 }
 
-const appPool = new Pool({ connectionString: APP_URL, max: 4, application_name: 'lifeos_p407_api' });
+const appPool = new Pool({
+  connectionString: APP_URL,
+  max: 4,
+  application_name: 'lifeos_p407_api',
+});
 const migratorPool = new Pool({
   connectionString: MIGRATOR_URL,
   max: 4,
@@ -57,10 +63,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
   owner = await withTransaction(migratorPool, (client) =>
     bootstrapOwner(client, {
       loginName: 'owner',
@@ -83,10 +86,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   // Leave the disposable database empty so local one-command startup can bootstrap/seed fresh.
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
 });
 
 function headerValue(value: string | string[] | undefined): string {
@@ -121,10 +121,7 @@ async function authenticate(): Promise<AuthContext> {
   return { cookie: `lifeos_session=${token}`, csrf: body.data.csrfToken };
 }
 
-function authed(
-  auth: AuthContext,
-  headers: Record<string, string> = {},
-): Record<string, string> {
+function authed(auth: AuthContext, headers: Record<string, string> = {}): Record<string, string> {
   return { cookie: auth.cookie, 'x-csrf-token': auth.csrf, ...headers };
 }
 
@@ -183,7 +180,10 @@ describe('core API', () => {
       headers: authed(auth),
     });
     expect(list.statusCode).toBe(200);
-    expect((list.json() as { data: EntrySummary[] }).data).toHaveLength(1);
+    const listed = (list.json() as { data: PagedResult<EntrySummary> }).data;
+    expect(listed.items).toHaveLength(1);
+    expect(listed.total).toBe(1);
+    expect(listed.nextCursor).toBeNull();
 
     const dashboard = await injectRequest('GET', '/api/v1/dashboard', { headers: authed(auth) });
     expect(dashboard.statusCode).toBe(200);
@@ -232,9 +232,9 @@ describe('core API', () => {
     const timeline = await injectRequest('GET', '/api/v1/entries?status=ARCHIVED', {
       headers: authed(auth),
     });
-    expect((timeline.json() as { data: EntrySummary[] }).data.map((row) => row.id)).toEqual([
-      entry.id,
-    ]);
+    expect(
+      (timeline.json() as { data: PagedResult<EntrySummary> }).data.items.map((row) => row.id),
+    ).toEqual([entry.id]);
 
     const deleted = await injectRequest('DELETE', `/api/v1/entries/${entry.id}?version=3`, {
       headers: authed(auth),
@@ -288,15 +288,19 @@ describe('core API', () => {
     const firstWorkspaceList = await injectRequest('GET', '/api/v1/entries', {
       headers: authed(auth),
     });
-    expect((firstWorkspaceList.json() as { data: EntrySummary[] }).data.map((row) => row.id)).toEqual(
-      [entry.id],
-    );
+    expect(
+      (firstWorkspaceList.json() as { data: PagedResult<EntrySummary> }).data.items.map(
+        (row) => row.id,
+      ),
+    ).toEqual([entry.id]);
 
     const secondWorkspaceList = await injectRequest('GET', '/api/v1/entries', {
       headers: authed(auth, { 'x-lifeos-workspace-id': secondWorkspaceId }),
     });
     expect(secondWorkspaceList.statusCode).toBe(200);
-    expect((secondWorkspaceList.json() as { data: EntrySummary[] }).data).toEqual([]);
+    expect((secondWorkspaceList.json() as { data: PagedResult<EntrySummary> }).data.items).toEqual(
+      [],
+    );
 
     const createdInSecond = await injectRequest('POST', '/api/v1/entries', {
       headers: authed(auth, { 'x-lifeos-workspace-id': secondWorkspaceId }),
@@ -308,7 +312,7 @@ describe('core API', () => {
     );
 
     const defaultList = await injectRequest('GET', '/api/v1/entries', { headers: authed(auth) });
-    expect((defaultList.json() as { data: EntrySummary[] }).data).toHaveLength(1);
+    expect((defaultList.json() as { data: PagedResult<EntrySummary> }).data.items).toHaveLength(1);
 
     const forbidden = await injectRequest('GET', '/api/v1/entries', {
       headers: authed(auth, { 'x-lifeos-workspace-id': randomUUID() }),
@@ -339,9 +343,9 @@ describe('core API', () => {
     expect(document.currentVersion).toBe(1);
 
     const list = await injectRequest('GET', '/api/v1/documents', { headers: authed(auth) });
-    expect((list.json() as { data: DocumentSummary[] }).data.map((row) => row.id)).toEqual([
-      document.id,
-    ]);
+    expect(
+      (list.json() as { data: PagedResult<DocumentSummary> }).data.items.map((row) => row.id),
+    ).toEqual([document.id]);
 
     const download = await injectRequest('GET', `/api/v1/documents/${document.id}/download`, {
       headers: authed(auth),
@@ -360,13 +364,31 @@ describe('core API', () => {
     expect(result.entries.map((row) => row.title)).toEqual(['整理旧相册']);
     expect(result.documents.map((row) => row.id)).toEqual([document.id]);
 
-    const exported = await injectRequest('GET', '/api/v1/export', { headers: authed(auth) });
+    const unconfirmed = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: false },
+    });
+    expect(unconfirmed.statusCode).toBe(400);
+    expect((unconfirmed.json() as ErrorBody).error.code).toBe('INVALID_REQUEST');
+
+    const exported = await injectRequest('POST', '/api/v1/export', {
+      headers: authed(auth),
+      payload: { confirmed: true },
+    });
     expect(exported.statusCode).toBe(200);
     const bundle = (exported.json() as { data: ExportBundle }).data;
     expect(bundle.workspace.id).toBe(owner.workspaceId);
+    expect(bundle.manifest.workspace.id).toBe(owner.workspaceId);
+    expect(bundle.manifest.scope).toBe('METADATA_ONLY');
+    expect(bundle.manifest.originalsIncluded).toBe(false);
+    expect(bundle.manifest.backupIncluded).toBe(false);
+    expect(bundle.manifest.integrity.complete).toBe(true);
+    expect(bundle.manifest.counts).toEqual({ entries: 1, documents: 1 });
+    expect(bundle.manifest.exportedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(bundle.entries).toHaveLength(1);
     expect(bundle.documents).toHaveLength(1);
-    expect(bundle.exportedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(bundle.documents[0]?.original).toBeUndefined();
+    expect(bundle.formats.entriesJsonl.trim().split('\n')).toHaveLength(1);
 
     const audit = await injectRequest('GET', '/api/v1/audit?limit=50', { headers: authed(auth) });
     const actions = (audit.json() as { data: AuditEvent[] }).data.map((event) => event.action);

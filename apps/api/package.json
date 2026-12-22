@@ -13,6 +13,7 @@
     "@lifeos/contracts": "workspace:*",
     "@lifeos/database": "workspace:*",
     "@lifeos/domain": "workspace:*",
+    "@lifeos/permissions": "workspace:*",
     "@lifeos/storage": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",

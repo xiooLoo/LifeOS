@@ -112,13 +112,67 @@ export type SearchResult = {
   query: string;
   entries: EntrySummary[];
   documents: DocumentSummary[];
+  nextCursor: string | null;
+  totals: { entries: number; documents: number };
+};
+
+export type CursorPage<T> = {
+  items: T[];
+  nextCursor: string | null;
+};
+
+export type PagedResult<T> = CursorPage<T> & {
+  total: number;
+};
+
+export type ExportFileEntry = {
+  documentId: string;
+  filename: string;
+  version: number;
+  byteSize: number;
+  sha256: string;
+  originalIncluded: boolean;
+};
+
+export type ExportManifest = {
+  exportId: string;
+  formatVersion: 1;
+  exportedAt: string;
+  workspace: { id: string; name: string };
+  scope: 'METADATA_ONLY' | 'METADATA_AND_ORIGINALS';
+  originalsIncluded: boolean;
+  backupIncluded: false;
+  counts: { entries: number; documents: number };
+  integrity: {
+    complete: boolean;
+    checksumAlgorithm: 'sha256';
+    entriesSha256: string;
+    documentsSha256: string;
+    manifestSha256: string;
+  };
+  files: ExportFileEntry[];
+};
+
+export type ExportedDocument = DocumentSummary & {
+  original?: { contentBase64: string; sha256: string; verified: boolean };
+};
+
+export type ExportFormats = {
+  entriesJsonl: string;
+  entriesMarkdown: string;
+  documentsCsv: string;
 };
 
 export type ExportBundle = {
-  exportedAt: string;
+  manifest: ExportManifest;
   workspace: WorkspaceSummary;
   entries: EntrySummary[];
-  documents: DocumentSummary[];
+  documents: ExportedDocument[];
+  formats: ExportFormats;
+};
+
+export type ExportRequest = {
+  includeOriginals?: boolean;
 };
 
 export type EntryInput = {

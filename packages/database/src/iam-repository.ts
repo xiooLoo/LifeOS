@@ -107,7 +107,7 @@ const GRANT_COLUMNS = `
   resource_type AS "resourceType",
   resource_id AS "resourceId",
   effect,
-  actions,
+  actions::text[] AS actions,
   purpose,
   max_sensitivity AS "maxSensitivity",
   created_at AS "createdAt",

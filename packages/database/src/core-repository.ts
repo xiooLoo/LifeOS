@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 /**
- * Core content data-access layer (P4-06).
+ * Core content data-access layer (P4-06, extended in WB-R1).
  *
  * Every function expects an open transaction whose transaction-local identity
  * and workspace context have already been set (see withIdentityTransaction).
  * Row-level security enforces workspace isolation and OWNER-only writes.
+ * Application-level authorization is applied by CoreService via
+ * @lifeos/permissions before rows are returned or mutated.
  */
 
 export type EntryStatus = 'INBOX' | 'ARCHIVED';
@@ -40,6 +42,8 @@ export type EntryRecord = {
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
+  /** Microsecond-precision UTC sort stamp used to build stable cursor tokens. */
+  sortUpdatedAt: string;
 };
 
 export type DocumentRecord = {
@@ -57,6 +61,8 @@ export type DocumentRecord = {
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
+  /** Microsecond-precision UTC sort stamp used to build stable cursor tokens. */
+  sortUpdatedAt: string;
 };
 
 export type AuditRecord = {
@@ -78,6 +84,13 @@ export type CreateEntryInput = {
   createdBy?: string;
 };
 
+export type CreateEntryResult = {
+  entry: EntryRecord;
+  created: boolean;
+  /** True when the idempotency key already belongs to a soft-deleted row. */
+  existingDeleted?: boolean;
+};
+
 export type UpdateEntryInput = {
   workspaceId: string;
   entryId: string;
@@ -95,6 +108,33 @@ export type ListEntryOptions = {
   timeline?: boolean;
   limit?: number;
 };
+
+export type UpdatedCursor = { updatedAt: string; id: string };
+export type TimelineCursor = { startDate: string | null; updatedAt: string; id: string };
+
+export type EntryPageOptions = {
+  workspaceId: string;
+  status?: EntryStatus;
+  query?: string;
+  timeline?: boolean;
+  limit: number;
+  cursor?: UpdatedCursor | TimelineCursor;
+};
+
+export type DocumentPageOptions = {
+  workspaceId: string;
+  query?: string;
+  limit: number;
+  cursor?: UpdatedCursor;
+};
+
+export type PageResult<T> = {
+  rows: T[];
+  hasMore: boolean;
+};
+
+const SORT_STAMP = (column: string): string =>
+  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const ENTRY_COLUMNS = `
   id,
@@ -114,7 +154,8 @@ const ENTRY_COLUMNS = `
   created_by AS "createdBy",
   created_at AS "createdAt",
   updated_at AS "updatedAt",
-  deleted_at AS "deletedAt"
+  deleted_at AS "deletedAt",
+  ${SORT_STAMP('updated_at')} AS "sortUpdatedAt"
 `;
 
 const DOCUMENT_COLUMNS = `
@@ -131,13 +172,16 @@ const DOCUMENT_COLUMNS = `
   d.created_by AS "createdBy",
   d.created_at AS "createdAt",
   d.updated_at AS "updatedAt",
-  d.deleted_at AS "deletedAt"
+  d.deleted_at AS "deletedAt",
+  ${SORT_STAMP('d.updated_at')} AS "sortUpdatedAt"
 `;
 
 const DOCUMENT_FROM = `
   FROM core.document d
   JOIN core.document_version v
-    ON v.document_id = d.id AND v.version = d.current_version
+    ON v.document_id = d.id
+   AND v.workspace_id = d.workspace_id
+   AND v.version = d.current_version
 `;
 
 function requireRow<T>(row: T | undefined, message: string): T {
@@ -166,6 +210,26 @@ function entryValue(input: {
   ];
 }
 
+/** Compares a stored entry with an incoming idempotent create payload. */
+export function entryMatchesInput(record: EntryRecord, input: CreateEntryInput): boolean {
+  const occurredAtMatches =
+    record.occurredAt === null
+      ? input.time.occurredAt === null
+      : input.time.occurredAt !== null &&
+        record.occurredAt.getTime() === input.time.occurredAt.getTime();
+  return (
+    record.title === input.title &&
+    record.body === input.body &&
+    record.sensitivity === input.sensitivity &&
+    record.timePrecision === input.time.precision &&
+    (record.startDate ?? null) === (input.time.startDate ?? null) &&
+    (record.endDateExclusive ?? null) === (input.time.endDateExclusive ?? null) &&
+    occurredAtMatches &&
+    (record.timezone ?? null) === (input.time.timezone ?? null) &&
+    (record.rawText ?? null) === (input.time.rawText ?? null)
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Entries
 // ---------------------------------------------------------------------------
@@ -173,7 +237,7 @@ function entryValue(input: {
 export async function createEntry(
   client: PoolClient,
   input: CreateEntryInput,
-): Promise<{ entry: EntryRecord; created: boolean }> {
+): Promise<CreateEntryResult> {
   const values = entryValue(input);
   const idempotencyKey = input.idempotencyKey ?? null;
   const createdBySql = input.createdBy === undefined ? 'iam.current_principal_id()' : '$12::uuid';
@@ -203,16 +267,18 @@ export async function createEntry(
   if (idempotencyKey === null) {
     throw new Error('entry insert returned no row');
   }
+  // Include soft-deleted rows: an idempotency key belonging to a deleted row
+  // must conflict rather than silently resurrect the record or insert a copy.
   const existing = await client.query<EntryRecord>(
     `SELECT ${ENTRY_COLUMNS}
        FROM core.entry
       WHERE workspace_id = $1::uuid
         AND created_by = iam.current_principal_id()
-        AND idempotency_key = $2
-        AND deleted_at IS NULL`,
+        AND idempotency_key = $2`,
     [input.workspaceId, idempotencyKey],
   );
-  return { entry: requireRow(existing.rows[0], 'idempotent entry lookup returned no row'), created: false };
+  const row = requireRow(existing.rows[0], 'idempotent entry lookup returned no row');
+  return { entry: row, created: false, existingDeleted: row.deletedAt !== null };
 }
 
 export async function findEntryById(
@@ -229,12 +295,11 @@ export async function findEntryById(
   return rows[0] ?? null;
 }
 
-export async function listEntries(
-  client: PoolClient,
-  options: ListEntryOptions,
-): Promise<EntryRecord[]> {
+function entryFilter(
+  options: { workspaceId: string; status?: EntryStatus; query?: string },
+  params: unknown[],
+): string[] {
   const conditions = ['workspace_id = $1::uuid', 'deleted_at IS NULL'];
-  const params: unknown[] = [options.workspaceId];
   if (options.status !== undefined) {
     params.push(options.status);
     conditions.push(`status = $${params.length}::core.entry_status`);
@@ -246,21 +311,82 @@ export async function listEntries(
       `(strpos(lower(title), $${params.length}) > 0 OR strpos(lower(body), $${params.length}) > 0)`,
     );
   }
+  return conditions;
+}
+
+function isTimelineCursor(cursor: UpdatedCursor | TimelineCursor): cursor is TimelineCursor {
+  return 'startDate' in cursor;
+}
+
+export async function listEntries(
+  client: PoolClient,
+  options: ListEntryOptions,
+): Promise<EntryRecord[]> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = entryFilter(options, params);
   const order = options.timeline
-    ? 'start_date DESC NULLS LAST, updated_at DESC, id DESC'
+    ? "COALESCE(start_date, '-infinity'::date) DESC, updated_at DESC, id DESC"
     : 'updated_at DESC, id DESC';
-  let limitSql = '';
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   params.push(limit);
-  limitSql = ` LIMIT $${params.length}`;
   const { rows } = await client.query<EntryRecord>(
     `SELECT ${ENTRY_COLUMNS}
        FROM core.entry
       WHERE ${conditions.join(' AND ')}
-      ORDER BY ${order}${limitSql}`,
+      ORDER BY ${order}
+      LIMIT $${params.length}`,
     params,
   );
   return rows;
+}
+
+/**
+ * Stable keyset pagination. Fetches limit+1 rows to report whether more rows
+ * exist; ordering always ends with `id DESC` so identical timestamps never
+ * skip or duplicate rows between pages.
+ */
+export async function listEntriesPage(
+  client: PoolClient,
+  options: EntryPageOptions,
+): Promise<PageResult<EntryRecord>> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = entryFilter(options, params);
+  const timeline = options.timeline === true;
+  if (options.cursor !== undefined) {
+    if (timeline) {
+      if (!isTimelineCursor(options.cursor)) {
+        throw new Error('Timeline pagination requires a timeline cursor.');
+      }
+      const { startDate, updatedAt, id } = options.cursor;
+      params.push(startDate, updatedAt, id);
+      conditions.push(
+        `(COALESCE(start_date, '-infinity'::date), updated_at, id) < (COALESCE($${params.length - 2}::date, '-infinity'::date), $${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+      );
+    } else {
+      if (isTimelineCursor(options.cursor)) {
+        throw new Error('Entry pagination requires an updated-at cursor.');
+      }
+      const { updatedAt, id } = options.cursor;
+      params.push(updatedAt, id);
+      conditions.push(
+        `(updated_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+      );
+    }
+  }
+  const order = timeline
+    ? "COALESCE(start_date, '-infinity'::date) DESC, updated_at DESC, id DESC"
+    : 'updated_at DESC, id DESC';
+  const limit = Math.min(Math.max(options.limit, 1), 500);
+  params.push(limit + 1);
+  const { rows } = await client.query<EntryRecord>(
+    `SELECT ${ENTRY_COLUMNS}
+       FROM core.entry
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY ${order}
+      LIMIT $${params.length}`,
+    params,
+  );
+  return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
 }
 
 export async function updateEntry(
@@ -355,6 +481,21 @@ export async function countEntries(
   return rows[0]?.count ?? 0;
 }
 
+export async function countEntriesMatching(
+  client: PoolClient,
+  options: { workspaceId: string; status?: EntryStatus; query?: string },
+): Promise<number> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = entryFilter(options, params);
+  const { rows } = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+       FROM core.entry
+      WHERE ${conditions.join(' AND ')}`,
+    params,
+  );
+  return rows[0]?.count ?? 0;
+}
+
 // ---------------------------------------------------------------------------
 // Documents
 // ---------------------------------------------------------------------------
@@ -398,8 +539,8 @@ export async function createDocumentWithVersion(
   const { rows } = await client.query<DocumentRecord>(
     `SELECT ${DOCUMENT_COLUMNS}
        ${DOCUMENT_FROM}
-      WHERE d.id = $1::uuid`,
-    [id],
+      WHERE d.id = $1::uuid AND d.workspace_id = $2::uuid`,
+    [id, input.workspaceId],
   );
   return requireRow(rows[0], 'document insert returned no row');
 }
@@ -418,12 +559,11 @@ export async function findDocumentById(
   return rows[0] ?? null;
 }
 
-export async function listDocuments(
-  client: PoolClient,
-  options: { workspaceId: string; query?: string; limit?: number },
-): Promise<DocumentRecord[]> {
+function documentFilter(
+  options: { workspaceId: string; query?: string },
+  params: unknown[],
+): string[] {
   const conditions = ['d.workspace_id = $1::uuid', 'd.deleted_at IS NULL'];
-  const params: unknown[] = [options.workspaceId];
   const keyword = options.query?.trim().toLowerCase() ?? '';
   if (keyword !== '') {
     params.push(keyword);
@@ -431,6 +571,15 @@ export async function listDocuments(
       `(strpos(lower(d.title), $${params.length}) > 0 OR strpos(lower(v.filename), $${params.length}) > 0)`,
     );
   }
+  return conditions;
+}
+
+export async function listDocuments(
+  client: PoolClient,
+  options: { workspaceId: string; query?: string; limit?: number },
+): Promise<DocumentRecord[]> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = documentFilter(options, params);
   params.push(Math.min(Math.max(options.limit ?? 100, 1), 500));
   const { rows } = await client.query<DocumentRecord>(
     `SELECT ${DOCUMENT_COLUMNS}
@@ -443,12 +592,53 @@ export async function listDocuments(
   return rows;
 }
 
+export async function listDocumentsPage(
+  client: PoolClient,
+  options: DocumentPageOptions,
+): Promise<PageResult<DocumentRecord>> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = documentFilter(options, params);
+  if (options.cursor !== undefined) {
+    const { updatedAt, id } = options.cursor;
+    params.push(updatedAt, id);
+    conditions.push(
+      `(d.updated_at, d.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+    );
+  }
+  const limit = Math.min(Math.max(options.limit, 1), 500);
+  params.push(limit + 1);
+  const { rows } = await client.query<DocumentRecord>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       ${DOCUMENT_FROM}
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY d.updated_at DESC, d.id DESC
+      LIMIT $${params.length}`,
+    params,
+  );
+  return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+}
+
 export async function countDocuments(client: PoolClient, workspaceId: string): Promise<number> {
   const { rows } = await client.query<{ count: number }>(
     `SELECT count(*)::int AS count
        FROM core.document
       WHERE workspace_id = $1::uuid AND deleted_at IS NULL`,
     [workspaceId],
+  );
+  return rows[0]?.count ?? 0;
+}
+
+export async function countDocumentsMatching(
+  client: PoolClient,
+  options: { workspaceId: string; query?: string },
+): Promise<number> {
+  const params: unknown[] = [options.workspaceId];
+  const conditions = documentFilter(options, params);
+  const { rows } = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+       ${DOCUMENT_FROM}
+      WHERE ${conditions.join(' AND ')}`,
+    params,
   );
   return rows[0]?.count ?? 0;
 }

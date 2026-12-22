@@ -21,7 +21,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:core": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "bash scripts/test/run-integration.sh",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
     "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters -p tsconfig.core.json && prettier --check tsconfig.core.json vitest.config.ts tests/unit/*.ts packages/permissions/src/*.ts packages/storage/src/*.ts packages/domain/src/*.ts"

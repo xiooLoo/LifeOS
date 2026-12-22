@@ -22,22 +22,36 @@ import type {
   EntryStatus,
   EntrySummary,
   ExportBundle,
+  PagedResult,
   SearchResult,
 } from '@lifeos/contracts';
+import type { TimelineCursor, UpdatedCursor } from '@lifeos/database/core-repository';
 import { ApiException, apiSuccess, createRequestId } from '../common/api-response.js';
 import { getCoreContext } from './core.context.js';
 import {
   CoreConflictError,
   CoreDocumentError,
+  CoreExportError,
+  CoreForbiddenError,
+  CoreIdempotencyError,
   CoreNotFoundError,
   CoreService,
+  CoreValidationError,
 } from './core.service.js';
+import {
+  parseSearchCursor,
+  parseTimelineCursor,
+  parseUpdatedCursor,
+  type SearchCursor,
+} from './cursor.js';
 import { SessionGuard } from './session.guard.js';
 import {
   parseArchiveBody,
   parseCreateEntryBody,
   parseDocumentBody,
+  parseExportBody,
   parseIdempotencyKey,
+  parseLimit,
   parsePositiveInt,
   parseUpdateEntryBody,
 } from './validation.js';
@@ -57,8 +71,20 @@ function rethrowCore(error: unknown, requestId: string): never {
   if (error instanceof CoreNotFoundError) {
     throw new ApiException(404, 'NOT_FOUND', error.message, requestId);
   }
+  if (error instanceof CoreForbiddenError) {
+    throw new ApiException(403, 'FORBIDDEN', error.message, requestId);
+  }
   if (error instanceof CoreConflictError) {
     throw new ApiException(409, 'VERSION_CONFLICT', error.message, requestId);
+  }
+  if (error instanceof CoreIdempotencyError) {
+    throw new ApiException(409, 'IDEMPOTENCY_CONFLICT', error.message, requestId);
+  }
+  if (error instanceof CoreValidationError) {
+    throw new ApiException(400, 'INVALID_CURSOR', error.message, requestId);
+  }
+  if (error instanceof CoreExportError) {
+    throw new ApiException(500, 'EXPORT_FAILED', error.message, requestId);
   }
   if (error instanceof CoreDocumentError) {
     throw new ApiException(400, 'INVALID_DOCUMENT', error.message, requestId);
@@ -98,7 +124,7 @@ export class CoreController {
   async listEntries(
     @Req() request: RequestLike,
     @Query() query: Record<string, unknown>,
-  ): Promise<ApiSuccess<EntrySummary[]>> {
+  ): Promise<ApiSuccess<PagedResult<EntrySummary>>> {
     const requestId = createRequestId();
     const ctx = getCoreContext(request);
     const rawStatus = queryString(query, 'status');
@@ -110,12 +136,31 @@ export class CoreController {
       }
       status = matched;
     }
+    const limit = parseLimit(query['limit']);
+    if (!limit.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', limit.error, requestId);
+    }
+    // Archived entries are the life timeline and paginate by event time.
+    const timeline = status === 'ARCHIVED';
+    const rawCursor = queryString(query, 'cursor');
+    let cursor: UpdatedCursor | TimelineCursor | undefined;
+    if (rawCursor !== undefined && rawCursor !== '') {
+      const parsed = timeline
+        ? parseTimelineCursor(rawCursor)
+        : parseUpdatedCursor('entries', rawCursor);
+      if (parsed === null) {
+        throw new ApiException(400, 'INVALID_CURSOR', '游标不合法或已过期。', requestId);
+      }
+      cursor = parsed;
+    }
     const q = queryString(query, 'q');
     return this.withErrors(requestId, async () =>
       apiSuccess(
         await this.core.listEntries(ctx, {
           ...(status === undefined ? {} : { status }),
           ...(q === undefined ? {} : { query: q }),
+          limit: limit.value,
+          ...(cursor === undefined ? {} : { cursor }),
         }),
         requestId,
       ),
@@ -222,19 +267,60 @@ export class CoreController {
     if (q.length > 200) {
       throw new ApiException(400, 'INVALID_REQUEST', '搜索关键词过长。', requestId);
     }
+    const limit = parseLimit(query['limit']);
+    if (!limit.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', limit.error, requestId);
+    }
+    const rawCursor = queryString(query, 'cursor');
+    let cursor: SearchCursor | undefined;
+    if (rawCursor !== undefined && rawCursor !== '') {
+      const parsed = parseSearchCursor(rawCursor);
+      if (parsed === null) {
+        throw new ApiException(400, 'INVALID_CURSOR', '游标不合法或已过期。', requestId);
+      }
+      cursor = parsed;
+    }
     return this.withErrors(requestId, async () =>
-      apiSuccess(await this.core.search(ctx, q), requestId),
+      apiSuccess(
+        await this.core.search(ctx, q, {
+          limit: limit.value,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+        requestId,
+      ),
     );
   }
 
   // ---- Documents -----------------------------------------------------------
 
   @Get('documents')
-  async listDocuments(@Req() request: RequestLike): Promise<ApiSuccess<DocumentSummary[]>> {
+  async listDocuments(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<PagedResult<DocumentSummary>>> {
     const requestId = createRequestId();
     const ctx = getCoreContext(request);
+    const limit = parseLimit(query['limit']);
+    if (!limit.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', limit.error, requestId);
+    }
+    const rawCursor = queryString(query, 'cursor');
+    let cursor: UpdatedCursor | undefined;
+    if (rawCursor !== undefined && rawCursor !== '') {
+      const parsed = parseUpdatedCursor('documents', rawCursor);
+      if (parsed === null) {
+        throw new ApiException(400, 'INVALID_CURSOR', '游标不合法或已过期。', requestId);
+      }
+      cursor = parsed;
+    }
     return this.withErrors(requestId, async () =>
-      apiSuccess(await this.core.listDocuments(ctx), requestId),
+      apiSuccess(
+        await this.core.listDocuments(ctx, {
+          limit: limit.value,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+        requestId,
+      ),
     );
   }
 
@@ -301,12 +387,25 @@ export class CoreController {
     );
   }
 
-  @Get('export')
-  async exportWorkspace(@Req() request: RequestLike): Promise<ApiSuccess<ExportBundle>> {
+  /**
+   * Export is a state-changing, audited action: POST with an explicit
+   * confirmation flag. `includeOriginals` selects metadata-only versus
+   * metadata + original files (each verified against its stored SHA-256).
+   */
+  @Post('export')
+  @HttpCode(200)
+  async exportWorkspace(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<ExportBundle>> {
     const requestId = createRequestId();
     const ctx = getCoreContext(request);
+    const parsed = parseExportBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
     return this.withErrors(requestId, async () =>
-      apiSuccess(await this.core.exportWorkspace(ctx), requestId),
+      apiSuccess(await this.core.exportWorkspace(ctx, parsed.value), requestId),
     );
   }
 }

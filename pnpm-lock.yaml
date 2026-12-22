@@ -269,6 +269,9 @@ importers:
       '@lifeos/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@lifeos/permissions':
+        specifier: workspace:*
+        version: link:../../packages/permissions
       '@lifeos/storage':
         specifier: workspace:*
         version: link:../../packages/storage

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetTestDatabase } from './helpers/test-db-guard.ts';
 import { Pool } from 'pg';
 import {
   appendAudit,
@@ -31,7 +32,11 @@ if (!APP_URL || !MIGRATOR_URL) {
   throw new Error('LIFEOS_TEST_APP_URL and LIFEOS_TEST_MIGRATOR_URL are required.');
 }
 
-const appPool = new Pool({ connectionString: APP_URL, max: 4, application_name: 'lifeos_p406_core' });
+const appPool = new Pool({
+  connectionString: APP_URL,
+  max: 4,
+  application_name: 'lifeos_p406_core',
+});
 const migratorPool = new Pool({
   connectionString: MIGRATOR_URL,
   max: 4,
@@ -65,10 +70,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
   owner = await withTransaction(migratorPool, (client) =>
     bootstrapOwner(client, {
       loginName: 'owner',
@@ -82,10 +84,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // Leave the disposable database empty so local one-command startup can bootstrap/seed fresh.
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
 });
 
 afterAll(async () => {
@@ -167,9 +166,13 @@ describe('core schema RLS and privileges', () => {
         resourceId: null,
       });
       await client.query('savepoint before_delete_priv');
-      await expect(client.query('delete from core.audit_log')).rejects.toMatchObject({ code: '42501' });
+      await expect(client.query('delete from core.audit_log')).rejects.toMatchObject({
+        code: '42501',
+      });
       await client.query('rollback to savepoint before_delete_priv');
-      await expect(client.query("update core.audit_log set action = 'EXPORT_CREATE'")).rejects.toMatchObject({
+      await expect(
+        client.query("update core.audit_log set action = 'EXPORT_CREATE'"),
+      ).rejects.toMatchObject({
         code: '42501',
       });
     });
@@ -350,7 +353,7 @@ describe('core schema RLS and privileges', () => {
 
     await expect(
       withIdentityTransaction(appPool, ctx(), (client) =>
-        client.query("delete from core.document_version"),
+        client.query('delete from core.document_version'),
       ),
     ).rejects.toMatchObject({ code: '42501' });
 

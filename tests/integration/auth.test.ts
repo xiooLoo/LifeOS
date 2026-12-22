@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetTestDatabase } from './helpers/test-db-guard.ts';
 import { Pool } from 'pg';
 import {
   bootstrapOwner,
@@ -52,17 +53,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migratorPool.query(
-    'truncate table iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade',
-  );
+  await resetTestDatabase(migratorPool, 'IAM');
 });
 
 afterEach(async () => {
   // Leave the disposable database empty so local one-command startup can bootstrap/seed fresh.
-  await migratorPool.query(
-    `truncate table core.audit_log, core.document_version, core.document, core.entry,
-       iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade`,
-  );
+  await resetTestDatabase(migratorPool, 'ALL');
 });
 
 async function expectPgError(promise: Promise<unknown>, code: string): Promise<void> {
@@ -266,9 +262,7 @@ describe('A02 controlled owner bootstrap', () => {
     );
     expect(counts.rows[0]).toEqual({ principals: '1', workspaces: '1', credentials: '1' });
 
-    await migratorPool.query(
-      'truncate table iam.credential, iam.session, iam.grant, iam.membership, iam.workspace, iam.principal cascade',
-    );
+    await resetTestDatabase(migratorPool, 'IAM');
 
     await expectPgError(seedOwner({ loginName: '   ' }), '23514');
     await expectPgError(
