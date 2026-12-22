@@ -1,25 +1,58 @@
+nodeLinker: hoisted
+packageImportMethod: copy
+preferSymlinkedExecutables: false
+
+# pnpm 12 blocks lifecycle scripts unless explicitly approved.
+# esbuild is required by vite/vitest/tsx and is already pinned in the lockfile.
 packages:
   - "apps/*"
   - "packages/*"
 
 catalog:
-  "@nestjs/cli": "^12.7.3"
-  "@nestjs/common": "^12.7.3"
-  "@nestjs/core": "^12.7.3"
-  "@nestjs/platform-fastify": "^12.7.3"
-  "@types/node": "^26.0.0"
-  "@vitejs/plugin-vue": "^6.1.2"
-  "drizzle-kit": "^0.31.11"
-  "drizzle-orm": "^0.45.4"
-  "pg": "^8.16.3"
-  "pinia": "^4.1.1"
-  "prettier": "^3.10.3"
-  "reflect-metadata": "^0.2.2"
-  "rxjs": "^7.8.2"
-  "tsx": "^4.20.0"
+  # NestJS 后端框架
+  "@nestjs/cli": "12.0.15"
+  "@nestjs/common": "12.7.4"
+  "@nestjs/core": "12.7.4"
+  "@nestjs/platform-fastify": "12.7.4"
+
+  # Node.js 类型与运行工具
+  "@types/node": "26.6.12"
+  "reflect-metadata": "0.2.2"
+  "rxjs": "7.8.2"
+  "tsx": "4.23.16"
+
+  # Vue 前端框架
+  "vue": "3.5.48"
+  "vue-router": "5.7.6"
+  "pinia": "4.1.1"
+
+  # 前端开发工具
+  "@vitejs/plugin-vue": "6.1.2"
+  "vite": "8.4.5"
+  "vue-tsc": "3.4.4"
+
+  # TypeScript
   "typescript": "6.0.3"
-  "vite": "^8.4.0"
-  "vitest": "^5.2.0"
-  "vue": "^3.5.48"
-  "vue-router": "^5.7.6"
-  "vue-tsc": "^3.4.3"
+
+  # 数据库
+  "drizzle-kit": "0.31.11"
+  "drizzle-orm": "0.45.4"
+  "pg": "8.23.1"
+
+  # 测试与代码规范
+  "vitest": "5.1.2"
+  "prettier": "3.10.3"
+
+minimumReleaseAgeExclude:
+  - "@nestjs/common@12.7.4"
+  - "@nestjs/core@12.7.4"
+  - "@nestjs/platform-fastify@12.7.4"
+  - "@volar/language-core@2.4.35"
+  - "@volar/language-service@2.4.35"
+  - "@volar/source-map@2.4.35"
+  - "@volar/typescript@2.4.35"
+  - "@vue/language-core@3.4.4"
+  - vite@8.4.5
+  - vue-tsc@3.4.4
+allowBuilds:
+  esbuild: true

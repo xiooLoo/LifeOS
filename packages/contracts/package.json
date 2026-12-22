@@ -3,8 +3,15 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "description": "Shared API and domain contracts for LifeOS.",
   "exports": {
     "./*": "./src/*.ts",
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
   }
 }

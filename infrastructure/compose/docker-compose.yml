@@ -1,0 +1,166 @@
+# LifeOS local Docker deployment (local-dev environment).
+#
+# - Only the web container publishes a port, bound to 127.0.0.1.
+# - PostgreSQL and the API are reachable only on internal networks.
+# - Credentials are supplied via --env-file (never stored in the repository).
+# - Named volumes keep database and vault data outside the source repository.
+#
+# Usage: pnpm docker:up / pnpm docker:down (see scripts/docker/*.sh).
+name: lifeos-local
+
+services:
+  db:
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    container_name: lifeos-local-db
+    environment:
+      POSTGRES_USER: lifeos_migrator
+      POSTGRES_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?POSTGRES_MIGRATOR_PASSWORD is required}
+      POSTGRES_DB: ${LIFEOS_DOCKER_DB_NAME:-lifeos}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      # PostgreSQL 18 images keep version-specific data under /var/lib/postgresql.
+      - lifeos_pgdata:/var/lib/postgresql
+    networks:
+      - db
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifeos_migrator -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 5s
+
+  db-init:
+    image: lifeos-db-init:local
+    container_name: lifeos-local-db-init
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: lifeos_migrator
+      PGPASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?POSTGRES_MIGRATOR_PASSWORD is required}
+      PGDATABASE: ${LIFEOS_DOCKER_DB_NAME:-lifeos}
+      LIFEOS_APP_DB_PASSWORD: ${LIFEOS_APP_DB_PASSWORD:?LIFEOS_APP_DB_PASSWORD is required}
+    networks:
+      - db
+    user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+
+  api-init:
+    image: lifeos-api:local
+    container_name: lifeos-local-api-init
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      LIFEOS_MIGRATOR_DATABASE_URL: postgresql://lifeos_migrator:${POSTGRES_MIGRATOR_PASSWORD:?POSTGRES_MIGRATOR_PASSWORD is required}@db:5432/${LIFEOS_DOCKER_DB_NAME:-lifeos}
+      LIFEOS_API_DATABASE_URL: postgresql://lifeos_app:${LIFEOS_APP_DB_PASSWORD:?LIFEOS_APP_DB_PASSWORD is required}@db:5432/${LIFEOS_DOCKER_DB_NAME:-lifeos}
+      LIFEOS_OWNER_LOGIN: ${LIFEOS_OWNER_LOGIN:-owner}
+      LIFEOS_OWNER_PASSWORD: ${LIFEOS_OWNER_PASSWORD:?LIFEOS_OWNER_PASSWORD is required}
+      LIFEOS_OWNER_DISPLAY_NAME: ${LIFEOS_OWNER_DISPLAY_NAME:-Owner}
+      LIFEOS_OWNER_WORKSPACE: ${LIFEOS_OWNER_WORKSPACE:-个人空间}
+      LIFEOS_STORAGE_ROOT: /data/storage
+      LIFEOS_SEED_DEMO: ${LIFEOS_SEED_DEMO:-true}
+    volumes:
+      - lifeos_storage:/data/storage
+    networks:
+      - db
+    entrypoint: ["node", "dist/container-init.cjs"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+
+  api:
+    image: lifeos-api:local
+    container_name: lifeos-local-api
+    depends_on:
+      db:
+        condition: service_healthy
+      api-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "3100"
+      LIFEOS_API_DATABASE_URL: postgresql://lifeos_app:${LIFEOS_APP_DB_PASSWORD:?LIFEOS_APP_DB_PASSWORD is required}@db:5432/${LIFEOS_DOCKER_DB_NAME:-lifeos}
+      LIFEOS_COOKIE_SECURE: ${LIFEOS_COOKIE_SECURE:-false}
+      LIFEOS_SESSION_TTL_SECONDS: ${LIFEOS_SESSION_TTL_SECONDS:-43200}
+      LIFEOS_STORAGE_ROOT: /data/storage
+      LIFEOS_MAX_UPLOAD_BYTES: ${LIFEOS_MAX_UPLOAD_BYTES:-5242880}
+    volumes:
+      - lifeos_storage:/data/storage
+    networks:
+      - db
+      - app
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3100/api/v1/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  web:
+    image: lifeos-web:local
+    container_name: lifeos-local-web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LIFEOS_WEB_PORT:-8080}:8080"
+    networks:
+      - app
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+networks:
+  db:
+    internal: true
+  app:
+
+volumes:
+  lifeos_pgdata:
+    name: lifeos-local-pgdata
+  lifeos_storage:
+    name: lifeos-local-storage

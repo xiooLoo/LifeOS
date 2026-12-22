@@ -1,0 +1,17 @@
+{
+  "name": "@lifeos/storage",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "StoragePort contract and logical key validation for the POSIX vault (ADR-007).",
+  "exports": {
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

@@ -1,0 +1,14 @@
+# LifeOS API runtime image.
+# Build context: $HOME/.cache/lifeos/docker-build/api (assembled by scripts/docker/build.sh).
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY --chown=node:node dist/ /app/dist/
+RUN mkdir -p /data/storage && chown -R node:node /data/storage
+
+USER node
+EXPOSE 3100
+
+CMD ["node", "dist/main.cjs"]

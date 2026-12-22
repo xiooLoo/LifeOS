@@ -51,3 +51,4 @@ Thumbs.db
 
 # Temporary NFS health checks
 .lifeos-nfs-check.*
+node_modules.failed.*/

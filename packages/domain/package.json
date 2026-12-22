@@ -3,10 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "description": "Pure LifeOS domain rules and value objects.",
   "exports": {
-    "./*": "./src/*.ts"
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@lifeos/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
   }
 }

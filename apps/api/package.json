@@ -4,14 +4,20 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "start:dev": "nest start --watch",
+    "start:dev": "../../node_modules/.bin/tsx watch src/main.ts",
+    "start:local": "../../node_modules/.bin/tsx src/main.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run --root ../.."
   },
   "dependencies": {
+    "@lifeos/contracts": "workspace:*",
+    "@lifeos/database": "workspace:*",
+    "@lifeos/domain": "workspace:*",
+    "@lifeos/storage": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "pg": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
   },

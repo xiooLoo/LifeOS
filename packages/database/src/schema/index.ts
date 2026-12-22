@@ -6,3 +6,4 @@
  * without a separately approved task.
  */
 export const databaseSchemaVersion = '0.1.0-skeleton';
+export * from './iam.js';

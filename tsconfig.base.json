@@ -11,6 +11,11 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "paths": {
+      "@lifeos/contracts": [
+        "./packages/contracts/src/index.ts"
+      ]
+    }
   }
 }

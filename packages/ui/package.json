@@ -1,0 +1,22 @@
+{
+  "name": "@lifeos/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shared accessible UI primitives for the LifeOS web app.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./sensitivity": "./src/sensitivity.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lifeos/contracts": "workspace:*",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vue-tsc": "catalog:"
+  }
+}

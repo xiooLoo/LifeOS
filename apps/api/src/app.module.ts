@@ -1,7 +1,25 @@
-import { Module } from '@nestjs/common';
+import { Module, type DynamicModule } from '@nestjs/common';
+import type { AuthOptions } from './auth/auth.config.js';
+import { AuthModule } from './auth/auth.module.js';
+import type { CoreOptions } from './core/core.config.js';
+import { CoreModule } from './core/core.module.js';
 import { HealthModule } from './health/health.module.js';
 
-@Module({
-  imports: [HealthModule],
-})
-export class AppModule {}
+export type AppModuleOptions = {
+  auth: AuthOptions;
+  core?: CoreOptions;
+};
+
+@Module({})
+export class AppModule {
+  static register(options: AppModuleOptions): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        HealthModule,
+        AuthModule.register(options.auth),
+        ...(options.core === undefined ? [] : [CoreModule.register(options.core)]),
+      ],
+    };
+  }
+}
