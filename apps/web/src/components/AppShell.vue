@@ -41,6 +41,10 @@ const navGroups = [
     title: '卷三 · 己身',
     items: [{ name: 'profile', label: '我的', path: '/profile', glyph: '己' }],
   },
+  {
+    title: '卷四 · 见微',
+    items: [{ name: 'jianwei', label: '见微创作', path: '/jianwei', glyph: '微' }],
+  },
 ] as const;
 
 async function refreshCount(): Promise<void> {

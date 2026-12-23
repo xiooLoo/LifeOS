@@ -31,6 +31,19 @@ pnpm start:local        # 等价于 bash scripts/dev/start-local.sh
 
 常用可选环境变量：`LIFEOS_SEED_DEMO=false`（不写入演示数据）、`LIFEOS_OWNER_PASSWORD`、`LIFEOS_STORAGE_ROOT`、`LIFEOS_MAX_UPLOAD_BYTES`（默认 5 MiB）、`API_PORT`、`WEB_PORT`。详见 `.env.example` 与 `docs/engineering/P4-06_TO_P4-09_DELIVERY.md`。
 
+## 见微创作入口与统一内容目录（2026-12-23 融合）
+
+LifeOS 主平台新增「卷四 · 见微」板块（`/jianwei`），作为 `jianwei-agent` 创作工作台入口；支持新窗口打开与在 LifeOS 内嵌（默认转发地址 `http://127.0.0.1:18765/`，可在页面修改并保存）。见微与 LifeOS 的自动产出统一归入极空间 `sata12-15193404196/抖音原料Data`：
+
+```text
+抖音原料Data/
+├── YYYY-MM-DD/       # 见微每日原始日包
+├── 见微Vlog/         # 见微归档（原 文档空间/见微Vlog 已整体迁移至此）
+└── LifeOS/           # LifeOS 自动产出统一位置
+```
+
+详见 `docs/engineering/JIANWEI_FUSION.md`（含迁移校验、见微侧配置调整、回滚与待执行的容器重建说明）。当前运行中的 `lifeos-local` 镜像尚未包含该板块，需重建 Web/镜像并重启后可见。
+
 ## Docker 本地部署（已就绪）
 
 在 NAS 源码目录执行（需要本机 Docker Desktop 已启动）：
@@ -103,7 +116,7 @@ LifeOS_App/
 | 类型检查 | 通过：`pnpm typecheck` 覆盖全部 11 个工作空间与测试配置（`noEmit`） |
 | 单元测试 | 通过：Vitest 8 个文件、52 个测试 |
 | 集成测试 | 通过：5 个文件、50 个测试（本机一次性 PostgreSQL 18.7 `lifeos_p404_dev`） |
-| Web | 真实 API 接入：登录页 + 生命首页/统一收件箱/时间轴/全局搜索/资料库/我的；Vite 代理 `/api` |
+| Web | 真实 API 接入：登录页 + 生命首页/统一收件箱/时间轴/全局搜索/资料库/我的 + 卷四·见微入口；Vite 代理 `/api` |
 | API | 健康检查 + 认证模块（4 端点）+ 内容模块（13 端点：dashboard、entries、search、documents、audit、export） |
 | 数据库 | 仅本机一次性开发实例 `lifeos_p404_dev`（`127.0.0.1:55432`）；6 批手写 SQL 迁移（IAM 6 表 + 凭据/认证函数 + core 4 表与 RLS）；未连接 NAS/生产库 |
 | 本地启动 | `pnpm start:local` / `bash scripts/dev/start-local.sh`；默认账号 `owner` / `lifeos-local-demo-2026` |

@@ -8,6 +8,7 @@ import TimelineView from '../views/TimelineView.vue';
 import SearchView from '../views/SearchView.vue';
 import DocumentsView from '../views/DocumentsView.vue';
 import ProfileView from '../views/ProfileView.vue';
+import JianweiView from '../views/JianweiView.vue';
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -28,6 +29,7 @@ export const router = createRouter({
         { path: 'search', name: 'search', component: SearchView },
         { path: 'documents', name: 'documents', component: DocumentsView },
         { path: 'profile', name: 'profile', component: ProfileView },
+        { path: 'jianwei', name: 'jianwei', component: JianweiView },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },

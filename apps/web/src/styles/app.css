@@ -2146,3 +2146,127 @@ a.stat-card:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   见微创作入口（LifeOS × jianwei-agent）
+   -------------------------------------------------------------------------- */
+
+.jianwei-page .page-head {
+  align-items: flex-start;
+}
+
+.jianwei-seal {
+  display: inline-grid;
+  place-items: center;
+  min-width: 54px;
+  min-height: 54px;
+  padding: 4px 6px;
+  border: 1px solid rgba(158, 43, 37, 0.55);
+  border-radius: 4px 6px 4px 5px;
+  background: rgba(158, 43, 37, 0.08);
+  color: var(--cinnabar-dark);
+  font-family: var(--font-kai);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  line-height: 1.15;
+  writing-mode: vertical-rl;
+  transform: rotate(2deg);
+  flex: none;
+}
+
+.jianwei-portal {
+  display: grid;
+  gap: 14px;
+}
+
+.jianwei-portal .panel-head {
+  margin-bottom: 0;
+}
+
+.jianwei-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.jianwei-url-row .field {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.jianwei-url-actions,
+.jianwei-actions,
+.jianwei-frame-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.jianwei-frame-wrap {
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #faf9f5;
+  box-shadow: var(--shadow-paper);
+}
+
+.jianwei-frame-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ink-line);
+  background: rgba(236, 224, 200, 0.55);
+  color: var(--ink-soft);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.jianwei-frame {
+  display: block;
+  width: 100%;
+  height: min(78vh, 840px);
+  border: 0;
+  background: #faf9f5;
+}
+
+.jianwei-card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.jianwei-card .panel-head {
+  margin-bottom: 0;
+}
+
+.jianwei-flow-list li + li {
+  margin-top: 8px;
+}
+
+.jianwei-paths {
+  margin: 0;
+}
+
+.jianwei-paths dd code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .jianwei-frame {
+    height: 70vh;
+  }
+
+  .jianwei-url-actions {
+    width: 100%;
+  }
+
+  .jianwei-url-actions .btn {
+    flex: 1 1 140px;
+  }
+}
