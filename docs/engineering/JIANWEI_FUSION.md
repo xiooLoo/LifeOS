@@ -2,7 +2,7 @@
 
 **日期：** 2026-12-23
 **范围：** 以 LifeOS 为主平台新增「卷四 · 见微」入口；统一极空间自动产出目录到 `sata12-15193404196/抖音原料Data`；迁移原 `文档空间/见微Vlog` 内容。
-**状态（2026-12-23 16:15 更新）：** 文件级改动、内容迁移校验、NAS 侧容器重建、项目合并、LifeOS 镜像重建重启均已完成。极空间 Docker 中见微现为单一 Compose 项目 `jianwei`（6 个服务容器，运行中 6/6）；NAS 操作通过极空间桌面客户端 Docker 界面执行（本机网络无法直连 NAS 192.168.3.29:10000 SSH，极空间客户端经云端中转可用）。
+**状态（2026-12-23 17:35 更新）：** 文件级改动、内容迁移校验、NAS 侧容器重建、项目合并、LifeOS 镜像重建重启均已完成；见微工作台已改为 LifeOS 同源反向代理 `/jianwei/` 接入（见 §4）。极空间 Docker 中见微现为单一 Compose 项目 `jianwei`（6 个服务容器，运行中 6/6）；NAS 操作通过极空间桌面客户端 Docker 界面执行（本机网络无法直连 NAS 192.168.3.29:10000 SSH，极空间客户端经云端中转可用）。
 
 ## 1. 统一内容目录
 
@@ -61,8 +61,8 @@
 
 - 新增 `apps/web/src/jianwei.ts`：见微工作台 URL 规范化、统一内容目录路径常量/helper。
 - 新增 `apps/web/src/views/JianweiView.vue`：「卷四 · 见微」板块：
-  - 见微工作台入口：新窗口打开 / LifeOS 内嵌 iframe（可重载、收起）；默认 `http://127.0.0.1:18765/`，可页面内修改并保存到 `localStorage`，也支持构建期 `VITE_JIANWEI_URL`；
-  - 展示 SSH 转发说明（`ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 -p 10000 用户名@192.168.3.29`）；
+  - 见微工作台入口：新窗口打开 / LifeOS 内嵌 iframe（可重载、收起）；默认同源路径 `/jianwei/`（由 LifeOS nginx 反代到见微 desk，见 §4），同源不可用时自动回退到本机转发地址 `http://127.0.0.1:18765/` 并提示；可页面内修改并保存到 `localStorage`（键 `lifeos.jianwei.url.v2`）；
+  - 提供「检测连接」与挂载时自动探测（`/jianwei/health`），展示连通性提示；
   - 展示每日制作流程摘要与统一内容目录（`抖音原料Data` / `见微Vlog` / `LifeOS`）及旧路径迁移说明。
 - `apps/web/src/router/index.ts`：新增 `/jianwei` 路由（需登录）。
 - `apps/web/src/components/AppShell.vue`：导航新增「卷四 · 见微」→「见微创作」。
@@ -74,16 +74,52 @@
 
 **LifeOS 部署：已执行（2026-12-23，Owner 批准后）**：重新构建三镜像并重启 `lifeos-local`；新前端资源 `index-CaYVpwgt.js` 已包含「卷四 · 见微」，响应头已含 `frame-src 'self' http://127.0.0.1:* http://localhost:*`，`/api/v1/health/ready` 200，容器 healthy。
 
-## 4. 回滚方案
+
+## 4. 见微工作台同源反向代理（2026-12-23 17:35 修复「无法访问见微工作台」）
+
+**现象与根因：** 旧版「见微创作」默认把 iframe/新窗口指向 `http://127.0.0.1:18765/`（需 SSH 本机转发）；见微 `desk` 只监听 NAS 回环 `127.0.0.1:8765`。在极空间客户端打开 LifeOS 时，浏览器/内嵌窗口的 `127.0.0.1:18765` 没有转发监听，因此内嵌区域空白、点击打开也无法访问。
+
+**修复方案（LifeOS 同源反代）：**
+- `infrastructure/compose/nginx.conf` 新增 `location = /jianwei`（`absolute_redirect off`，301 到相对 `/jianwei/`）与 `location /jianwei/`：
+  - 使用 `resolver 127.0.0.11` + 变量 `proxy_pass $jianwei_desk`（`http://desk:8765`），避免见微未启动时 nginx 启动失败；`rewrite ^/jianwei/(.*)$ /$1 break` 去前缀；
+  - `sub_filter`（`application/javascript text/css`，HTML 默认纳入）把见微前端的根绝对路径改写为 `/jianwei/` 子路径：`/ui.js`、`/vault.js`、`/enhance.js`、`/vault.css`、`/state`、`/action`、`/media/`、`/archive/`、`/vault/`；
+  - `proxy_redirect ~^/(.*)$ $scheme://$http_host/jianwei/$1` 修正上游 `Location: /` 重定向，保留浏览器访问的宿主与端口（18080）；
+  - 该 location 单独声明 `add_header X-Content-Type-Options "nosniff" always`，避免继承 server 级 `X-Frame-Options: DENY` / `frame-ancestors 'none'`，从而允许同源 iframe 内嵌；上游自身 CSP（`frame-ancestors 'self' ...`）与 Basic 认证 `WWW-Authenticate` 原样透传。
+- 前端 `apps/web/src/jianwei.ts`：`DEFAULT_JIANWEI_URL = '/jianwei/'`；新增相对路径校验/规范化与 `isValidJianweiUrlInput`；存储键升级为 `lifeos.jianwei.url.v2`（忽略旧默认值）。
+- `apps/web/src/views/JianweiView.vue`：支持同源路径或 http(s) 地址；进入页面自动探测 `/jianwei/health`，不可用时自动暂退到 `http://127.0.0.1:18765/` 并给出说明；新增「检测连接」；文案更新为同源反代并提示首次打开需输入见微管理口令（Basic 认证一次）。
+
+**NAS 部署变更（`nvme11-15193404196/工作空间/Docker/LifeOSDeploy`）：**
+- `docker-compose.yml`：`web` 加入外部网络 `jianwei`（`name: jianwei_default`，即见微 `jianwei` 项目的默认网络），可经 Docker DNS 访问 `desk:8765`；`web` 新增两个只读绑定挂载：
+  - `/tmp/zfsv3/nvme11/15193404196/data/工作空间/Docker/LifeOSDeploy/web/site` → `/usr/share/nginx/html`
+  - `/tmp/zfsv3/nvme11/15193404196/data/工作空间/Docker/LifeOSDeploy/web/nginx.conf` → `/etc/nginx/conf.d/default.conf`
+- 说明：极空间 Docker 的「重新构建」只重建容器、**不重新构建镜像**；使用绑定挂载后，更新 Web 前端/nginx 配置只需将新 `web/site` 与 `web/nginx.conf` 放入部署目录，再在极空间 `lifeos` 项目执行「重新构建」或「重启」（无需重打镜像）。本轮即按此方式上线：`web/nginx.conf` 与 `web/site`（`index-C4YNDAzn.js` / `index-CuPlXthk.css`）已更新并重启 `lifeos` 项目。
+- `LifeOSDeploy/README.md` 已补充同源反代与绑定挂载说明。
+
+**实际验证（经极空间客户端本地 HTTP 代理 `http://127.0.0.1:10001` 访问 `http://192.168.3.29:18080`）：**
+- `GET /api/v1/health/ready` → 200 `{"status":"ready","checks":{"process":"ok","database":"ok","storage":"ok"}}`；
+- `GET /` → 新资源 `assets/index-C4YNDAzn.js`、`assets/index-CuPlXthk.css`，JS 内含 `lifeos.jianwei.url.v2` 与「同源反向代理 · 无需转发」文案；
+- `GET /jianwei` → 301 `Location: /jianwei/`（相对地址，保留 18080 端口）；
+- `GET /jianwei/health` → 200 `ok`（证明 web 容器已在 `jianwei_default` 网络并能解析访问 `desk:8765`）；
+- `GET /jianwei/` → 401 `WWW-Authenticate: Basic realm="Jianwei"`，响应 CSP 为见微上游泳 `frame-ancestors 'self' http://127.0.0.1:* http://localhost:*`（无 `X-Frame-Options: DENY`，可同源 iframe 内嵌）；
+- 登录、时间轴、未确认导出等冒烟经同一代理通过（200 / 200 / 400 `INVALID_REQUEST`）；
+- 本地用 nginx 容器 + 模拟见微上游验证了 `sub_filter` 对 HTML/JS 的改写（`/jianwei/ui.js`、`/jianwei/state`、`/jianwei/media/`、`/jianwei/vault/query` 等）与 `proxy_redirect` 对 `/callback` 的改写，并验证 401 认证透传；
+- `pnpm typecheck`、`pnpm lint`、`pnpm test`：单元 13 文件 / 102 项通过（新增同源地址校验与 nginx 配置断言）。
+
+**已知限制：**
+- 首次通过 `/jianwei/` 打开见微需在浏览器 Basic 认证提示中输入见微管理口令（每个浏览器一次）；该口令即原见微 `admin.sha256`/`ADMIN_PASSWORD` 对应口令。
+- 见微的 ChatGPT 授权回调仍硬编码为 `http://127.0.0.1:{10000|18765|8765}/auth/callback`（`app/chatgpt.py`），经 `/jianwei/` 同源代理无法完成该 OAuth 授权；如需重新授权，应使用本机转发地址在允许端口下操作。
+- Mac 本地 `lifeos-local` 与 NAS Docker 不在同一网络，其 `/jianwei/` 返回 502；页面会自动提示并回退到 `http://127.0.0.1:18765/`。在能打开极空间 LifeOS 页面（`http://192.168.3.29:18080`）的设备上无需任何转发即可使用见微。
+
+## 5. 回滚方案
 
 - LifeOS：代码/文档按文件还原或回退对应提交；重新构建并重启旧镜像即可；无数据库变更。
 - jianwei-agent：从 `.fusion-backup-20261223/` 恢复被修改文件；Neon 容器按原配置重启。
 - 内容迁移：`抖音原料Data/见微Vlog` 内容 SHA-256 已与原文件逐一核对；若需回退，可将 `抖音原料Data/见微Vlog` 移回 `nvme11-15193404196/文档空间/见微Vlog`（隐藏备份 `.见微Vlog-已迁移备份-20261223` 也保留完整 240 文件备份）。禁止使用 `--reset`/`--volumes` 等删卷命令。
 
-## 5. 未执行项与风险
+## 6. 未执行项与风险
 
 - **部署均已完成**：LifeOS 三镜像重建重启与 NAS 见微容器重建、合并均已执行（见 §2、§3）；`jianwei` 6 个容器均正常运行，已通过极空间客户端界面核实。
 - `unified/docker-compose.yml` 为配置源，极空间实际运行为 `deploy/docker-compose.yml`（由极空间从导入内容写入，与 `unified` 逐字节一致）；后续修改请同步更新两者或直接在极空间 Compose配置 中维护。
-- 未做真实浏览器 iframe 交互验证：见微工作台在 NAS 回环 `127.0.0.1:8765`，本机需 SSH 转发到 `127.0.0.1:18765`；当前本机网段无法直连 NAS SSH，等同网段后再设置转发并在 LifeOS「卷四 · 见微」页面内打开（地址可在页面修改并保存）。
+- 尚未在真实浏览器中完成见微内嵌页面的登录交互（Basic 认证口令仅用户掌握；HTTP 层已通过代理验证 401/rewrite/同源 CSP；用户刷新极空间内 LifeOS 页面后输入见微口令即可）。
 - 隐藏备份 `.见微Vlog-已迁移备份-20261223`（含 240 个迁移文件与一个 5 字节测试文件 `.lifeos-rename-test-73000`；ZSpaceMount 不支持删除/符号链接，测试小文件未能清掉）待通过 NAS 文件管理器确认后手动删除；旧路径 `文档空间/见微Vlog` 目前已不存在。
 - 未修改见微业务逻辑，未自动发布任何内容，未触碰任何密钥/数据库/私有卷。

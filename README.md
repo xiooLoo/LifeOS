@@ -33,7 +33,7 @@ pnpm start:local        # 等价于 bash scripts/dev/start-local.sh
 
 ## 见微创作入口与统一内容目录（2026-12-23 融合）
 
-LifeOS 主平台新增「卷四 · 见微」板块（`/jianwei`），作为 `jianwei-agent` 创作工作台入口；支持新窗口打开与在 LifeOS 内嵌（默认转发地址 `http://127.0.0.1:18765/`，可在页面修改并保存）。见微与 LifeOS 的自动产出统一归入极空间 `sata12-15193404196/抖音原料Data`：
+LifeOS 主平台新增「卷四 · 见微」板块（`/jianwei`），作为 `jianwei-agent` 创作工作台入口；支持新窗口打开与在 LifeOS 内嵌。NAS 部署由 LifeOS nginx 提供同源反向代理 `/jianwei/` → 见微 `desk:8765`（web 容器加入 `jianwei_default` 网络），无需 SSH 转发；同源不可用时页面自动回退到本机转发地址 `http://127.0.0.1:18765/` 并给出提示。见微与 LifeOS 的自动产出统一归入极空间 `sata12-15193404196/抖音原料Data`：
 
 ```text
 抖音原料Data/
@@ -42,7 +42,7 @@ LifeOS 主平台新增「卷四 · 见微」板块（`/jianwei`），作为 `jia
 └── LifeOS/           # LifeOS 自动产出统一位置
 ```
 
-详见 `docs/engineering/JIANWEI_FUSION.md`（含迁移校验、见微侧配置调整、回滚与待执行的容器重建说明）。当前运行中的 `lifeos-local` 镜像尚未包含该板块，需重建 Web/镜像并重启后可见。
+详见 `docs/engineering/JIANWEI_FUSION.md`（含同源反代实现与验证、迁移校验、见微侧配置调整、回滚与 NAS 部署绑定挂载说明）。
 
 ## Docker 本地部署（已就绪）
 

@@ -100,6 +100,7 @@ log "构建 Web 产物（vite build）..."
 rm -rf "$BUILD_ROOT/web/site"
 cp -R apps/web/dist "$BUILD_ROOT/web/site"
 cp infrastructure/compose/nginx.conf "$BUILD_ROOT/web/nginx.conf"
+cp infrastructure/compose/jianwei-auth.inc "$BUILD_ROOT/web/jianwei-auth.inc"
 
 # ---------------------------------------------------------------------------
 # 3. Database init context

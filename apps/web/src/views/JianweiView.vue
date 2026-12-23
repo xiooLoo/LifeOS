@@ -1,53 +1,107 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import {
   DEFAULT_JIANWEI_URL,
   JIANWEI_URL_STORAGE_KEY,
+  LEGACY_JIANWEI_TUNNEL_URL,
   SHARED_CONTENT_NAS_PATH,
+  isValidJianweiUrlInput,
   normalizeJianweiUrl,
   sharedContentPaths,
 } from '../jianwei';
 import { useUiStore } from '../stores/ui';
 
+type ProbeState = 'idle' | 'checking' | 'ok' | 'fail';
+
 const ui = useUiStore();
 const paths = sharedContentPaths();
-const stored =
+const storedUrl =
   typeof window === 'undefined' ? null : window.localStorage.getItem(JIANWEI_URL_STORAGE_KEY);
-const jianweiUrl = ref(normalizeJianweiUrl(stored));
+const jianweiUrl = ref(normalizeJianweiUrl(storedUrl));
 const urlDraft = ref(jianweiUrl.value);
 const urlError = ref('');
 const embedOpen = ref(false);
 const frameKey = ref(0);
+const probeState = ref<ProbeState>('idle');
+const probeMessage = ref('');
 
 function applyUrl(silent: boolean): boolean {
   urlError.value = '';
-  const raw = urlDraft.value.trim();
-  if (raw !== '') {
-    try {
-      const parsed = new URL(raw);
-      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.hostname === '') {
-        throw new Error('unsupported');
-      }
-    } catch {
-      urlError.value = '请输入 http:// 或 https:// 开头的本地转发地址。';
-      return false;
-    }
+  if (!isValidJianweiUrlInput(urlDraft.value)) {
+    urlError.value = '请输入以 / 开头的同源路径（如 /jianwei/），或 http:// / https:// 地址。';
+    return false;
   }
-  const normalized = normalizeJianweiUrl(raw);
+  const normalized = normalizeJianweiUrl(urlDraft.value);
   jianweiUrl.value = normalized;
   urlDraft.value = normalized;
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(JIANWEI_URL_STORAGE_KEY, normalized);
   }
+  probeState.value = 'idle';
+  probeMessage.value = '';
   if (!silent) {
     ui.notify('见微工作台地址已保存。');
   }
   return true;
 }
 
+async function probeWorkbench(silent = false): Promise<boolean> {
+  const target = jianweiUrl.value;
+  probeState.value = 'checking';
+  probeMessage.value = '';
+  try {
+    if (target.startsWith('/')) {
+      const response = await fetch(`${target}health`, { cache: 'no-store', credentials: 'omit' });
+      const text = await response.text();
+      if (!response.ok || text.trim() !== 'ok') {
+        throw new Error('unhealthy');
+      }
+    } else {
+      // Cross-origin tunnel address: opaque no-cors request resolves when reachable.
+      await fetch(`${target}health`, { mode: 'no-cors', cache: 'no-store' });
+    }
+    probeState.value = 'ok';
+    probeMessage.value = '见微工作台可达。';
+    return true;
+  } catch {
+    probeState.value = 'fail';
+    probeMessage.value = target.startsWith('/')
+      ? '无法连接见微工作台：请确认极空间 Docker 中见微项目 jianwei 正在运行，且当前 LifeOS 由极空间部署（与见微共享 Docker 网络）。'
+      : '无法连接见微工作台：请确认本机转发已建立，且见微容器正在运行。';
+    if (!silent) {
+      ui.notify('见微工作台连接检测未通过。');
+    }
+    return false;
+  }
+}
+
+async function detectDefault(): Promise<void> {
+  if (storedUrl !== null && storedUrl.trim() !== '') {
+    await probeWorkbench(true);
+    return;
+  }
+  const reachable = await probeWorkbench(true);
+  if (!reachable && jianweiUrl.value === DEFAULT_JIANWEI_URL) {
+    // Mac 本地 lifeos-local 不在 NAS 的 jianwei_default 网络：回退到原本机转发地址。
+    jianweiUrl.value = LEGACY_JIANWEI_TUNNEL_URL;
+    urlDraft.value = LEGACY_JIANWEI_TUNNEL_URL;
+    probeState.value = 'idle';
+    probeMessage.value =
+      '同源代理暂不可用，已暂用本机转发地址 http://127.0.0.1:18765/；如已建立 SSH 转发可直接打开。';
+  }
+}
+
 function resetUrl(): void {
   urlDraft.value = DEFAULT_JIANWEI_URL;
-  applyUrl(false);
+  if (applyUrl(false)) {
+    void probeWorkbench(false);
+  }
+}
+
+function checkConnection(): void {
+  if (applyUrl(true)) {
+    void probeWorkbench(false);
+  }
 }
 
 function toggleEmbed(): void {
@@ -65,6 +119,10 @@ function toggleEmbed(): void {
 function reloadFrame(): void {
   frameKey.value += 1;
 }
+
+onMounted(() => {
+  void detectDefault();
+});
 </script>
 
 <template>
@@ -86,29 +144,40 @@ function reloadFrame(): void {
           <p class="eyebrow">入口 · 创作工作台</p>
           <h2 id="jianwei-entry-title">进入见微</h2>
         </div>
-        <span class="chip">独立服务 · 本机转发</span>
+        <span class="chip">同源反向代理 · 无需转发</span>
       </div>
       <p class="muted">
-        见微后台运行在极空间 NAS 回环地址（127.0.0.1:8765）。Mac 上请先保持 SSH
-        转发，再点击进入；地址可在此修改并保存在本机浏览器。
+        见微工作台运行在极空间 NAS 的 <code>jianwei</code> 容器网络内，LifeOS 通过同源路径
+        <code>/jianwei/</code> 反向代理直接接入，无需再手工建立 SSH
+        转发。首次打开时浏览器会提示输入见微管理口令（Basic
+        认证），输入一次即可。也可在下方改为本机转发地址。
       </p>
       <div class="jianwei-url-row">
         <label class="field">
           <span>见微工作台地址</span>
           <input
             v-model="urlDraft"
-            type="url"
+            type="text"
             spellcheck="false"
-            placeholder="http://127.0.0.1:18765/"
-            @keyup.enter="applyUrl(false)"
+            placeholder="/jianwei/"
+            @keyup.enter="checkConnection"
           />
         </label>
         <div class="jianwei-url-actions">
           <button class="btn ghost" type="button" @click="applyUrl(false)">保存地址</button>
           <button class="btn ghost" type="button" @click="resetUrl">恢复默认</button>
+          <button class="btn ghost" type="button" @click="checkConnection">检测连接</button>
         </div>
       </div>
       <p v-if="urlError" class="form-error" role="alert">{{ urlError }}</p>
+      <p v-if="probeState === 'checking'" class="tiny-note jianwei-probe">
+        正在检测见微工作台连通性…
+      </p>
+      <p v-else-if="probeState === 'ok'" class="tiny-note jianwei-probe ok">
+        {{ probeMessage }}
+      </p>
+      <p v-else-if="probeState === 'fail'" class="form-error" role="alert">{{ probeMessage }}</p>
+      <p v-else-if="probeMessage" class="tiny-note jianwei-probe">{{ probeMessage }}</p>
       <div class="jianwei-actions">
         <a class="btn primary" :href="jianweiUrl" target="_blank" rel="noopener noreferrer">
           打开见微工作台 ↗
@@ -118,9 +187,11 @@ function reloadFrame(): void {
         </button>
       </div>
       <p class="tiny-note">
-        若页面无法打开，请确认 NAS 上见微容器运行中，且已在本机建立转发：
-        <code>ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 -p 10000 用户名@192.168.3.29</code>。
-        当前地址：<code>{{ jianweiUrl }}</code>
+        当前地址：<code>{{ jianweiUrl }}</code
+        >。若同源地址不可用（例如 Mac 本地 <code>lifeos-local</code> 与 NAS 不在同一 Docker
+        网络），可建立 SSH 转发后把地址改为 <code>http://127.0.0.1:18765/</code>：<code
+          >ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 -p 10000 用户名@192.168.3.29</code
+        >。
       </p>
 
       <div v-if="embedOpen" class="jianwei-frame-wrap">

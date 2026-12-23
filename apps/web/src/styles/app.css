@@ -2270,3 +2270,10 @@ a.stat-card:hover {
     flex: 1 1 140px;
   }
 }
+.jianwei-probe {
+  margin: 0;
+}
+
+.jianwei-probe.ok {
+  color: var(--dai);
+}
