@@ -336,6 +336,10 @@ importers:
         version: 3.4.4(typescript@6.0.3)
 
   apps/worker:
+    dependencies:
+      '@lifeos/database':
+        specifier: workspace:*
+        version: link:../../packages/database
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

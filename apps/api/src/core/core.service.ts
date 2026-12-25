@@ -54,6 +54,37 @@ import {
   withIdentityTransaction,
   type GrantRecord,
 } from '@lifeos/database/iam-repository';
+import {
+  attachTag as repoAttachTag,
+  createInboxItem as repoCreateInboxItem,
+  createMemoryEntry as repoCreateMemoryEntry,
+  createPerson as repoCreatePerson,
+  createPlace as repoCreatePlace,
+  createRelation as repoCreateRelation,
+  createTag as repoCreateTag,
+  listInboxItems,
+  listMemories,
+  listPersons,
+  listPlaces,
+  listRelations,
+  listTags,
+  listVaultDocuments,
+  updateMemoryEntry as repoUpdateMemoryEntry,
+  type InboxItemRecord,
+  type MemoryRecord,
+  type PersonInput,
+  type PersonRecord,
+  type PlaceInput,
+  type PlaceRecord,
+  type RelationInput,
+  type RelationRecord,
+  type TagRecord,
+  type VaultDocumentRecord,
+} from '@lifeos/database/extension-repository';
+import {
+  listEntities as repoListEntities,
+  type EntityRecord,
+} from '@lifeos/database/kernel-repository';
 import type { CoreContext } from './core.context.js';
 import {
   encodeSearchCursor,
@@ -133,6 +164,77 @@ export class CoreForbiddenError extends Error {}
 export class CoreIdempotencyError extends Error {}
 export class CoreValidationError extends Error {}
 export class CoreExportError extends Error {}
+export class CoreReferenceError extends Error {}
+
+function isForeignKeyViolation(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error as { code?: unknown }).code === '23503'
+  );
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error as { code?: unknown }).code === '23505'
+  );
+}
+
+// WB-R2B-W3 drafts (validated by extension-validation.ts before reaching here).
+export type PersonDraft = {
+  displayName: string;
+  birthday?: string | null;
+  birthdayPrecision?: 'UNKNOWN' | 'YEAR' | 'MONTH' | 'DAY';
+  bio?: string;
+  consentStatus?: 'UNKNOWN' | 'PENDING' | 'GRANTED' | 'REVOKED' | 'WITHDRAWN';
+  isSelf?: boolean;
+  sensitivity?: 1 | 2 | 3;
+};
+
+export type PlaceDraft = {
+  name: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationPrecision?: 'UNKNOWN' | 'COARSE' | 'CITY' | 'STREET' | 'EXACT';
+  sensitivity?: 1 | 2 | 3;
+};
+
+export type RelationDraft = {
+  fromEntityId: string;
+  toEntityId: string;
+  relationType: string;
+  validFrom?: string | null;
+  validTo?: string | null;
+  confidence?: number;
+  verification?: 'UNCONFIRMED' | 'OWNER_CONFIRMED' | 'DISPUTED';
+};
+
+export type MemoryDraft = {
+  title: string;
+  entryType: 'DIARY' | 'NOTE' | 'KNOWLEDGE' | 'REFLECTION' | 'IDEA';
+  contentMarkdown: string;
+  memoryLayer?: number;
+  epistemicType?: 'FACT' | 'SELF_REPORT' | 'INFERENCE' | 'PREDICTION';
+  verification?: 'UNCONFIRMED' | 'OWNER_CONFIRMED' | 'DISPUTED';
+  observedAt?: Date | null;
+  sensitivity?: 1 | 2 | 3;
+};
+
+export type MemoryUpdateDraft = {
+  version: number;
+  contentMarkdown: string;
+  changeReason?: string;
+};
+
+export type InboxItemDraft = {
+  inputType: 'TEXT' | 'LINK';
+  sourceId?: string;
+  textContent: string;
+};
 
 type Authz = {
   context: AccessContext;
@@ -1184,6 +1286,332 @@ export class CoreService {
         throw new CoreForbiddenError('无权访问该记录。');
       }
       return row;
+    });
+  }
+
+  // ---- W3 domain extensions (person / place / relation / tag / memory / inbox) ----
+
+  /**
+   * Domain records share the workspace-level resource for authorization:
+   * `@lifeos/permissions` currently models EVENT/INBOX/DOCUMENT/MEMORY/AUDIT/
+   * EXPORT/WORKSPACE only. Owners pass; other principals need an explicit
+   * ALLOW grant on the WORKSPACE resource (default-deny preserved).
+   */
+  private async requireWorkspaceAction(
+    ctx: CoreContext,
+    authz: Authz,
+    action: Action,
+  ): Promise<void> {
+    const resource: Resource = {
+      workspaceId: ctx.workspaceId,
+      type: 'WORKSPACE',
+      id: ctx.workspaceId,
+      sensitivity: 1,
+    };
+    const purpose = action === 'READ' ? CORE_PURPOSES.contentRead : CORE_PURPOSES.contentWrite;
+    if (!canAccess(authz.context, resource, action, purpose, authz.nowMs)) {
+      throw new CoreForbiddenError('无权在当前空间执行该操作。');
+    }
+  }
+
+  async listKernelEntities(ctx: CoreContext, limit: number): Promise<EntityRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return repoListEntities(client, limit);
+    });
+  }
+
+  async listPersons(ctx: CoreContext, limit: number): Promise<PersonRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listPersons(client, limit);
+    });
+  }
+
+  async createPerson(ctx: CoreContext, draft: PersonDraft): Promise<{ id: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      const input: PersonInput = {
+        workspaceId: ctx.workspaceId,
+        displayName: draft.displayName,
+        ...(draft.birthday === undefined ? {} : { birthday: draft.birthday }),
+        ...(draft.birthdayPrecision === undefined
+          ? {}
+          : { birthdayPrecision: draft.birthdayPrecision }),
+        ...(draft.bio === undefined ? {} : { bio: draft.bio }),
+        ...(draft.consentStatus === undefined ? {} : { consentStatus: draft.consentStatus }),
+        ...(draft.isSelf === undefined ? {} : { isSelf: draft.isSelf }),
+        ...(draft.sensitivity === undefined ? {} : { sensitivity: draft.sensitivity }),
+      };
+      const id = await repoCreatePerson(client, input);
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'PERSON_CREATE',
+        resourceType: 'PERSON',
+        resourceId: id,
+        metadata: { sensitivity: draft.sensitivity ?? 2 },
+      });
+      return { id };
+    });
+  }
+
+  async listPlaces(ctx: CoreContext, limit: number): Promise<PlaceRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listPlaces(client, limit);
+    });
+  }
+
+  async createPlace(ctx: CoreContext, draft: PlaceDraft): Promise<{ id: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      const input: PlaceInput = {
+        workspaceId: ctx.workspaceId,
+        name: draft.name,
+        ...(draft.latitude === undefined ? {} : { latitude: draft.latitude }),
+        ...(draft.longitude === undefined ? {} : { longitude: draft.longitude }),
+        ...(draft.locationPrecision === undefined
+          ? {}
+          : { locationPrecision: draft.locationPrecision }),
+        ...(draft.sensitivity === undefined ? {} : { sensitivity: draft.sensitivity }),
+      };
+      const id = await repoCreatePlace(client, input);
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'PLACE_CREATE',
+        resourceType: 'PLACE',
+        resourceId: id,
+        metadata: { sensitivity: draft.sensitivity ?? 2 },
+      });
+      return { id };
+    });
+  }
+
+  async listRelations(ctx: CoreContext, limit: number): Promise<RelationRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listRelations(client, limit);
+    });
+  }
+
+  async createRelation(ctx: CoreContext, draft: RelationDraft): Promise<{ id: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      const input: RelationInput = {
+        workspaceId: ctx.workspaceId,
+        fromEntityId: draft.fromEntityId,
+        toEntityId: draft.toEntityId,
+        relationType: draft.relationType,
+        ...(draft.validFrom === undefined ? {} : { validFrom: draft.validFrom }),
+        ...(draft.validTo === undefined ? {} : { validTo: draft.validTo }),
+        ...(draft.confidence === undefined ? {} : { confidence: draft.confidence }),
+        ...(draft.verification === undefined ? {} : { verification: draft.verification }),
+      };
+      let id: string;
+      try {
+        id = await repoCreateRelation(client, input);
+      } catch (error) {
+        if (isForeignKeyViolation(error)) {
+          throw new CoreReferenceError('关系两端的实体不存在或不属于当前空间。');
+        }
+        throw error;
+      }
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'RELATION_CREATE',
+        resourceType: 'RELATION',
+        resourceId: id,
+        metadata: { relationType: draft.relationType },
+      });
+      return { id };
+    });
+  }
+
+  async listTags(ctx: CoreContext, limit: number): Promise<TagRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listTags(client, limit);
+    });
+  }
+
+  async createTag(ctx: CoreContext, name: string): Promise<{ id: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      let id: string;
+      try {
+        id = await repoCreateTag(client, ctx.workspaceId, name);
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new CoreConflictError('同名标签已存在。');
+        }
+        throw error;
+      }
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'TAG_CREATE',
+        resourceType: 'TAG',
+        resourceId: id,
+        metadata: {},
+      });
+      return { id };
+    });
+  }
+
+  async attachTag(
+    ctx: CoreContext,
+    entityId: string,
+    tagId: string,
+  ): Promise<{ entityId: string; tagId: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'UPDATE');
+      try {
+        await repoAttachTag(client, ctx.workspaceId, entityId, tagId);
+      } catch (error) {
+        if (isForeignKeyViolation(error)) {
+          throw new CoreReferenceError('实体或标签不存在，或不属于当前空间。');
+        }
+        throw error;
+      }
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'TAG_ATTACH',
+        resourceType: 'ENTITY',
+        resourceId: entityId,
+        metadata: { tagId },
+      });
+      return { entityId, tagId };
+    });
+  }
+
+  async listMemories(ctx: CoreContext, limit: number): Promise<MemoryRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listMemories(client, limit);
+    });
+  }
+
+  async createMemory(ctx: CoreContext, draft: MemoryDraft): Promise<{ id: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      const id = await repoCreateMemoryEntry(client, {
+        workspaceId: ctx.workspaceId,
+        entryType: draft.entryType,
+        title: draft.title,
+        contentMarkdown: draft.contentMarkdown,
+        ...(draft.memoryLayer === undefined ? {} : { memoryLayer: draft.memoryLayer }),
+        ...(draft.epistemicType === undefined ? {} : { epistemicType: draft.epistemicType }),
+        ...(draft.verification === undefined ? {} : { verification: draft.verification }),
+        ...(draft.observedAt === undefined ? {} : { observedAt: draft.observedAt }),
+        ...(draft.sensitivity === undefined ? {} : { sensitivity: draft.sensitivity }),
+      });
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'MEMORY_CREATE',
+        resourceType: 'MEMORY',
+        resourceId: id,
+        metadata: { entryType: draft.entryType },
+      });
+      return { id };
+    });
+  }
+
+  async updateMemory(
+    ctx: CoreContext,
+    entityId: string,
+    draft: MemoryUpdateDraft,
+  ): Promise<{ id: string; version: number }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      const existing = await client.query<{ version: number }>(
+        `select version from core.entity
+          where workspace_id = $1 and id = $2 and entity_type = 'MEMORY' and deleted_at is null`,
+        [ctx.workspaceId, entityId],
+      );
+      const row = existing.rows[0];
+      if (row === undefined) {
+        throw new CoreNotFoundError('记忆不存在或已删除。');
+      }
+      if (
+        !canAccess(
+          authz.context,
+          {
+            workspaceId: ctx.workspaceId,
+            type: 'MEMORY',
+            id: entityId,
+            sensitivity: 2,
+          },
+          'UPDATE',
+          CORE_PURPOSES.contentWrite,
+          authz.nowMs,
+        )
+      ) {
+        throw new CoreForbiddenError('无权更新该记忆。');
+      }
+      try {
+        const version = await repoUpdateMemoryEntry(client, {
+          workspaceId: ctx.workspaceId,
+          entityId,
+          expectedVersion: draft.version,
+          contentMarkdown: draft.contentMarkdown,
+          ...(draft.changeReason === undefined ? {} : { changeReason: draft.changeReason }),
+        });
+        await appendAudit(client, {
+          workspaceId: ctx.workspaceId,
+          action: 'MEMORY_UPDATE',
+          resourceType: 'MEMORY',
+          resourceId: entityId,
+          metadata: { version },
+        });
+        return { id: entityId, version };
+      } catch (error) {
+        if (error instanceof Error && error.message === 'VERSION_CONFLICT') {
+          throw new CoreConflictError('版本冲突：记忆已被其他操作更新。');
+        }
+        if (error instanceof Error && error.message === 'Memory entity not found') {
+          throw new CoreNotFoundError('记忆不存在或已删除。');
+        }
+        throw error;
+      }
+    });
+  }
+
+  async listVaultDocuments(ctx: CoreContext, limit: number): Promise<VaultDocumentRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listVaultDocuments(client, limit);
+    });
+  }
+
+  async listInboxItems(ctx: CoreContext, limit: number): Promise<InboxItemRecord[]> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'READ');
+      return listInboxItems(client, limit);
+    });
+  }
+
+  async createInboxItem(
+    ctx: CoreContext,
+    draft: InboxItemDraft,
+    idempotencyKey: string | null,
+  ): Promise<{ id: string; created: boolean }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'CREATE');
+      const result = await repoCreateInboxItem(client, {
+        workspaceId: ctx.workspaceId,
+        inputType: draft.inputType,
+        ...(draft.sourceId === undefined ? {} : { sourceId: draft.sourceId }),
+        textContent: draft.textContent,
+        ...(idempotencyKey === null ? {} : { idempotencyKey }),
+      });
+      if (result.created) {
+        await appendAudit(client, {
+          workspaceId: ctx.workspaceId,
+          action: 'INBOX_ITEM_CREATE',
+          resourceType: 'INBOX_ITEM',
+          resourceId: result.id,
+          metadata: { inputType: draft.inputType },
+        });
+      }
+      return result;
     });
   }
 }

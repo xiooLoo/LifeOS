@@ -26,6 +26,16 @@ import type {
   SearchResult,
 } from '@lifeos/contracts';
 import type { TimelineCursor, UpdatedCursor } from '@lifeos/database/core-repository';
+import type {
+  InboxItemRecord,
+  MemoryRecord,
+  PersonRecord,
+  PlaceRecord,
+  RelationRecord,
+  TagRecord,
+  VaultDocumentRecord,
+} from '@lifeos/database/extension-repository';
+import type { EntityRecord } from '@lifeos/database/kernel-repository';
 import { ApiException, apiSuccess, createRequestId } from '../common/api-response.js';
 import { getCoreContext } from './core.context.js';
 import {
@@ -35,9 +45,20 @@ import {
   CoreForbiddenError,
   CoreIdempotencyError,
   CoreNotFoundError,
+  CoreReferenceError,
   CoreService,
   CoreValidationError,
 } from './core.service.js';
+import {
+  isUuid,
+  parseInboxItemBody,
+  parseMemoryCreateBody,
+  parseMemoryUpdateBody,
+  parsePersonBody,
+  parsePlaceBody,
+  parseRelationBody,
+  parseTagBody,
+} from './extension-validation.js';
 import {
   parseSearchCursor,
   parseTimelineCursor,
@@ -88,6 +109,9 @@ function rethrowCore(error: unknown, requestId: string): never {
   }
   if (error instanceof CoreDocumentError) {
     throw new ApiException(400, 'INVALID_DOCUMENT', error.message, requestId);
+  }
+  if (error instanceof CoreReferenceError) {
+    throw new ApiException(400, 'INVALID_REFERENCE', error.message, requestId);
   }
   throw error;
 }
@@ -406,6 +430,273 @@ export class CoreController {
     }
     return this.withErrors(requestId, async () =>
       apiSuccess(await this.core.exportWorkspace(ctx, parsed.value), requestId),
+    );
+  }
+
+  // ---- W3 domain extensions: entities / people / places / relations / tags --
+  // / memories / vault documents / unified inbox items ------------------------
+
+  private domainLimit(raw: unknown, requestId: string): number {
+    if (raw === undefined || raw === '') {
+      return 50;
+    }
+    const parsed = parsePositiveInt(raw);
+    if (parsed === null) {
+      throw new ApiException(400, 'INVALID_REQUEST', 'limit 必须是正整数。', requestId);
+    }
+    return Math.min(parsed, 100);
+  }
+
+  @Get('entities')
+  async listEntities(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<EntityRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listKernelEntities(ctx, limit), requestId),
+    );
+  }
+
+  @Get('people')
+  async listPeople(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<PersonRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listPersons(ctx, limit), requestId),
+    );
+  }
+
+  @Post('people')
+  @HttpCode(201)
+  async createPerson(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parsePersonBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createPerson(ctx, parsed.value), requestId),
+    );
+  }
+
+  @Get('places')
+  async listPlaces(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<PlaceRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listPlaces(ctx, limit), requestId),
+    );
+  }
+
+  @Post('places')
+  @HttpCode(201)
+  async createPlace(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parsePlaceBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createPlace(ctx, parsed.value), requestId),
+    );
+  }
+
+  @Get('relations')
+  async listRelations(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<RelationRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listRelations(ctx, limit), requestId),
+    );
+  }
+
+  @Post('relations')
+  @HttpCode(201)
+  async createRelation(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parseRelationBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createRelation(ctx, parsed.value), requestId),
+    );
+  }
+
+  @Get('tags')
+  async listTags(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<TagRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listTags(ctx, limit), requestId),
+    );
+  }
+
+  @Post('tags')
+  @HttpCode(201)
+  async createTag(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parseTagBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createTag(ctx, parsed.value.name), requestId),
+    );
+  }
+
+  @Post('tags/:tagId/entities/:entityId')
+  @HttpCode(200)
+  async attachTag(
+    @Req() request: RequestLike,
+    @Param('tagId') tagId: string,
+    @Param('entityId') entityId: string,
+  ): Promise<ApiSuccess<{ entityId: string; tagId: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    if (!isUuid(tagId) || !isUuid(entityId)) {
+      throw new ApiException(400, 'INVALID_REQUEST', 'tagId 与 entityId 必须是 UUID。', requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.attachTag(ctx, entityId, tagId), requestId),
+    );
+  }
+
+  @Get('memories')
+  async listMemories(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<MemoryRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listMemories(ctx, limit), requestId),
+    );
+  }
+
+  @Post('memories')
+  @HttpCode(201)
+  async createMemory(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parseMemoryCreateBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createMemory(ctx, parsed.value), requestId),
+    );
+  }
+
+  @Patch('memories/:entityId')
+  async updateMemory(
+    @Req() request: RequestLike,
+    @Param('entityId') entityId: string,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<{ id: string; version: number }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    if (!isUuid(entityId)) {
+      throw new ApiException(400, 'INVALID_REQUEST', 'entityId 必须是 UUID。', requestId);
+    }
+    const parsed = parseMemoryUpdateBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.updateMemory(ctx, entityId, parsed.value), requestId),
+    );
+  }
+
+  @Get('vault/documents')
+  async listVaultDocuments(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<VaultDocumentRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listVaultDocuments(ctx, limit), requestId),
+    );
+  }
+
+  @Get('inbox-items')
+  async listInboxItems(
+    @Req() request: RequestLike,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ApiSuccess<InboxItemRecord[]>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const limit = this.domainLimit(query['limit'], requestId);
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.listInboxItems(ctx, limit), requestId),
+    );
+  }
+
+  @Post('inbox-items')
+  @HttpCode(200)
+  async createInboxItem(
+    @Req() request: RequestLike,
+    @Body() body: unknown,
+    @Headers('idempotency-key') idempotencyHeader: string | undefined,
+  ): Promise<ApiSuccess<{ id: string; created: boolean }>> {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    const parsed = parseInboxItemBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    const idempotencyKey = parseIdempotencyKey(idempotencyHeader);
+    if (idempotencyKey === 'INVALID') {
+      throw new ApiException(
+        400,
+        'INVALID_REQUEST',
+        'Idempotency-Key 不能超过 128 个字符。',
+        requestId,
+      );
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.createInboxItem(ctx, parsed.value, idempotencyKey), requestId),
     );
   }
 }

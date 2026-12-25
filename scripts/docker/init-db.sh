@@ -4,7 +4,9 @@
 #
 # 1. Ensures the least-privilege `lifeos_app` login role exists with the
 #    password supplied via LIFEOS_APP_DB_PASSWORD.
-# 2. Applies the reviewed SQL migrations (0001-0006) when their schema objects
+# 2. Ensures the least-privilege `lifeos_worker` NOLOGIN role exists and is
+#    granted to `lifeos_app` (Worker reuses the app connection; no extra secret).
+# 3. Applies the reviewed SQL migrations (0001-0011) when their schema objects
 #    are missing. Each migration is a no-op on an already initialized volume.
 set -euo pipefail
 
@@ -32,6 +34,13 @@ fi
 SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO lifeos_app', current_database()) \gexec
 SQL
 
+worker_role_exists="$("${PSQL[@]}" -tAc "select 1 from pg_roles where rolname = 'lifeos_worker'")"
+if [ "$worker_role_exists" != "1" ]; then
+  echo "[db-init] creating role lifeos_worker (NOLOGIN)"
+  "${PSQL[@]}" -c "CREATE ROLE lifeos_worker NOLOGIN"
+fi
+"${PSQL[@]}" -c "GRANT lifeos_worker TO lifeos_app"
+
 apply_migration() {
   local check_sql="$1"
   local file="$2"
@@ -58,5 +67,21 @@ apply_migration "select to_regclass('core.entry') is not null" \
   0005_core_schema.sql "core schema (0005)"
 apply_migration "select exists (select 1 from pg_policies where schemaname = 'core' and policyname = 'entry_select')" \
   0006_core_rls.sql "core rls (0006)"
+apply_migration "select exists (select 1 from pg_constraint where conname = 'document_version_document_workspace_fk')" \
+  0007_document_workspace_fk.sql "document workspace FK (0007)"
+apply_migration "select to_regclass('core.entity') is not null" \
+  0008_entity_event_source_revision.sql "entity kernel (0008)"
+apply_migration "select exists (select 1 from pg_policies where schemaname = 'core' and policyname = 'entity_select')" \
+  0008_rls.sql "entity kernel RLS (0008)"
+apply_migration "select to_regclass('ops.job') is not null" \
+  0009_ops_job_outbox.sql "ops outbox/job (0009)"
+apply_migration "select exists (select 1 from pg_policies where schemaname = 'ops' and policyname = 'job_worker_update')" \
+  0009_rls.sql "ops RLS (0009)"
+apply_migration "select to_regclass('core.person') is not null" \
+  0010_core_extension.sql "core extensions / memory / vault / search (0010)"
+apply_migration "select exists (select 1 from pg_policies where schemaname = 'vault' and policyname = 'blob_select')" \
+  0010_rls.sql "core extensions RLS (0010)"
+apply_migration "select exists (select 1 from pg_constraint where conname = 'audit_log_action_allowed' and pg_get_constraintdef(oid) like '%PERSON_CREATE%')" \
+  0011_audit_domain_actions.sql "audit domain actions (0011)"
 
 echo "[db-init] database initialization complete"

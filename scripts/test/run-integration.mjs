@@ -73,6 +73,18 @@ async function dropDatabase(adminConfig, databaseName) {
   }
 }
 
+async function ensureWorkerRole(adminConfig) {
+  const admin = new Pool({ ...adminConfig, max: 1, application_name: 'lifeos_test_admin' });
+  try {
+    await admin.query(
+      "do $$ begin if not exists (select 1 from pg_roles where rolname = 'lifeos_worker') then create role lifeos_worker nologin; end if; end $$",
+    );
+    await admin.query('grant lifeos_worker to lifeos_app');
+  } finally {
+    await admin.end();
+  }
+}
+
 async function applyMigrations(migratorUrl, databaseName, runToken) {
   const pool = new Pool({
     connectionString: migratorUrl,
@@ -142,6 +154,7 @@ async function main() {
   const migratorUrl = withDatabase(migratorBase, databaseName);
 
   console.log(`[lifeos-test] creating isolated database ${databaseName} on localhost:55432`);
+  await ensureWorkerRole(adminConfig);
   await createDatabase(adminConfig, databaseName);
   try {
     await applyMigrations(migratorUrl, databaseName, runToken);

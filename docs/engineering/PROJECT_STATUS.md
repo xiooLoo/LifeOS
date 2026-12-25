@@ -139,3 +139,33 @@
 本机一次性 PostgreSQL 18.7 实例 `lifeos_p404_dev` 位于 `127.0.0.1:55432`，供单元/集成测试与 `pnpm start:local` 非 Docker 模式使用（与 Docker 部署的数据库相互独立）。
 
 `nas-prod` 部署、HTTPS/TLS、CI 构建与发布、备份恢复、监控告警尚未实施，需 Owner 另行批准。启动与浏览器验证步骤见 `P4-10_BUILD_DOCKER_DEPLOY.md`、`P4-06_TO_P4-09_DELIVERY.md` 与 `README.md`。Git 提交由 Owner 审阅后执行。
+
+## 7. WB-R1/W1 内核与任务基座代码交付（2026-12-24，未迁移运行库）
+
+- Owner 声明 LifeOS 已运行在 NAS Docker Compose 项目 `lifeos`（本轮未连接核实；与上文「`nas-prod` 未部署」记载待对齐）；并决定暂停 NAS 资料同步，先按蓝图补齐剩余功能与模块（ADR-021 标为 PROPOSED 暂缓；路线图见 `WB-R4_BLUEPRINT_REMAINING_ROADMAP.md`）。
+- 只读预检已完成（`WB-R1_W1_PRECHECK_REPORT.md`）：两份预检 SQL 在 PostgreSQL 18 合成空库通过；0007/0008/0009 草案事务内预演通过并回滚；`0009_rls` 依赖 `lifeos_worker` 角色。结论：暂不能写入 NAS 运行库（缺授权连接、运行库状态与备份确认、角色 provision、ADR 批准）。
+- 仓库内 W1 实现（代码与隔离库测试，不涉及运行库）：正式迁移 `0007`–`0009`（含两份 RLS）；`init-db.sh` 与 `run-integration.mjs` 增加 `lifeos_worker`（NOLOGIN，授予 `lifeos_app`）provision；新增 `kernel-repository.ts`（幂等回填与实体查询）、`ops-repository.ts`（outbox/派发/租约/退避/DEAD/心跳/健康）、`pool.ts`；`apps/worker` 实现仅注册合成任务的 dispatcher；`apps/worker/package.json` 与 `pnpm-lock.yaml` 增加工作空间链接。
+- 验证（2026-12-24 实跑）：`bash scripts/devbridge/devbridge.sh check` 通过（11 工作空间 typecheck）；`pnpm lint` 通过；`bash scripts/devbridge/devbridge.sh test` 单元 13 文件 / 102 通过；`bash scripts/test/run-integration.sh` 隔离库 10 文件 / 79 通过（含 K01–K04）。期间出现一次 NFS 短暂无响应，已确认恢复后再执行验证。
+- 未执行：ADR-018/019/020 批准、运行库只读预检与备份确认、迁移写入 `lifeos` 运行库、pnpm build、Docker 构建/重启/部署、Git commit/push；规范空间路径与 OpenAPI 契约测试留待 W3。
+
+## 8. W2 完整核心模型代码交付（2026-12-25，未迁移运行库）
+
+- 迁移：`0010_core_extension.sql` 与 `0010_rls.sql`（`memory/vault/search` schema 及 `core.person/place/relation/tag/entity_tag`，共 13 表；组合外键、列级 UPDATE、无 DELETE），`scripts/docker/init-db.sh` 已加入两条幂等检查。
+- 仓储：`packages/database/src/extension-repository.ts`（人物/地点/关系/标签、记忆与版本乐观锁、Vault blob 与文档多版本、收件箱幂等、搜索索引与敏感等级过滤）；ADR-022 记录决策。
+- 验证（2026-12-25 实跑）：`devbridge.sh check` 通过；`pnpm lint` 通过；`devbridge.sh test` 单元 13 文件 / 102 通过；`run-integration.sh` 隔离库 11 文件 / 83 通过（新增 E01–E04）。
+- 部署通道核查（只读）：本机 `/usr/local/bin/docker` 为失效符号链接（`/Applications/Docker.app` 不存在），`/var/run/docker.sock` 探测无响应，`docker` 不在 PATH；本机无可用 Docker 引擎。极空间 MCP 工具在本会话未注入。因此**无法在本机执行 `pnpm build`、Docker 镜像构建或 NAS Compose 部署验证**；未读取任何密钥文件或连接 NAS 其他容器。
+- 未执行：运行库迁移、构建、NAS 部署与 Git commit/push。
+
+## 9. 本地 Docker 构建部署验证与 W3 领域 API 切片（2026-12-25，已应用于本机 `lifeos-local`）
+
+- **构建**：Owner 确认本机 Docker Desktop 已启动后，`bash scripts/docker/build.sh` 实际执行成功并产出 3 个镜像（`lifeos-api:local` 380MB、`lifeos-web:local` 81.9MB、`lifeos-db-init:local` 695MB）。修复阻塞缺陷：`scripts/docker/build.sh` 复制迁移原为 `000*.sql` 通配，漏掉 `0010`（及以后）文件导致 `db-init` 失败；改为 `[0-9][0-9][0-9][0-9]_*.sql`。构建期间 Docker 镜像源两次瞬时 `EOF`，预拉 `postgres:18.7`、`node:26.15.1-bookworm-slim`、`nginxinc/nginx-unprivileged:1.29-alpine` 后通过。
+- **本地部署**：`bash scripts/docker/up.sh` 从空卷全新初始化，`db-init` 按序应用 `0001–0010`（首次）与 `0011`（增量）；`api-init` 输出 `{"bootstrapped":true,...}`、`{"seeded":true,"entries":5,"archived":3,"documents":1}`；`db/api/web` 均 healthy。本地 Compose 端到端冒烟 37 项通过（静态与安全头、登录 Cookie 标志、CSRF 拒绝、幂等创建/重放、乐观锁 409、归档、搜索、上传/下载 SHA-256 一致、超限 400、导出确认 200/未确认 400、审计、登出 401）。`down`（保留卷）→ `up` 后 13 个迁移全部 `already applied`，6 条记录与 2 份文档保留，持久化验证通过。
+- **W3 切片**：新增 `0011_audit_domain_actions.sql`、`extension-repository.ts` 8 个只读查询、`CoreService`/`CoreController` 领域端点（entities/people/places/relations/tags/memories/vault documents/inbox-items）与 `extension-validation.ts`；`run-integration.sh` 应用 `0001–0011`，集成 12 文件 / 86 通过（新增 D01–D03）；单元 13 文件 / 102 通过；`pnpm lint` 通过；重建镜像并以增量迁移重启 `lifeos-local` 后，部署实例 W3 冒烟通过（20 项中 19 项首轮通过，唯一失败经复核为脚本向空体请求附 `content-type: application/json` 所致，合法请求返回 200）。
+- **NAS 部署（原记录：未执行，已由 §10 更新）**：本机 Docker 与 NAS Docker 守护进程相互独立；经 NFS 只读查找 `SATA/Docker/Life` 为空目录，未找到 `lifeos` Compose 配置，极空间 MCP 工具未注入本会话；未读取密钥、未探测 NAS 其他容器。
+
+## 10. NAS `lifeos` 项目部署落地（2026-12-25，已生效）
+
+- Owner 安装极空间官方 Skill `zspace-nas-agent-toolkit 0.3.11` 并完成 OAuth 绑定；通过官方 CLI 导入以 `linux/amd64` 重建的三个 `lifeos-*:nas` 镜像（修正首次 arm64 导致的 `exec format error`），执行 `docker compose rebuild`（任务 `1798182175717131384`，`completed`）。
+- NAS 运行库 `lifeos-nas-pgdata` 增量应用 `0007–0011`（含两份 RLS 与 `0011` 审计白名单）并完成 `lifeos_worker` 角色 provision；`db-init` 与 `api-init` 均退出码 0，演示数据未重置。
+- `lifeos-db`、`lifeos-api`（含 W3 领域路由）、`lifeos-web` 三个容器均 healthy；`docker-compose.yml` 未改动，`env/*.env` 未读取。详见 `WB-R2B_W3_DOCKER_VERIFICATION.md` §9。
+- 未从本机直连 `192.168.3.29:18080` 做 HTTP 冒烟（当前网络不可达）；NAS `LifeOSDeploy/import/` 下三个临时镜像 tar 因 NFS 删除权限受限未清理；Git commit/push 仍待 Owner 审阅。

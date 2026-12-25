@@ -38,6 +38,10 @@
 
 加性迁移 0009（+RLS 草案）待评审；先在隔离库验证，不触碰演示/生产库。首批合成任务与测试（原子性、重复投递、租约过期、退避、DEAD、取消/超时、SIGINT/SIGTERM）在 WB-R2B 实施，当前未编写实现代码。
 
+## Implementation note (WB-R2B, 2026-12-24)
+
+正式迁移 `0009_rls.sql` 采用 `lifeos_worker` 为 `NOLOGIN` 角色并 `GRANT lifeos_worker TO lifeos_app`（由 `init-db.sh` 与 `run-integration.mjs` provision），Worker 复用 `lifeos_app` 连接即满足 `TO lifeos_worker` 策略，无需新增数据库口令或密钥；该角色仅具 `ops` schema 权限，不访问 `core.*` 业务表。对应代码与隔离库测试已完成，运行库迁移与部署未执行。
+
 ## Approval
 
-Owner 尚未批准；状态 PROPOSED。
+Owner 尚未批准；状态 PROPOSED（代码已在隔离库验证，运行库执行待批准）。

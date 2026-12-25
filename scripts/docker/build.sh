@@ -107,7 +107,9 @@ cp infrastructure/compose/jianwei-auth.inc "$BUILD_ROOT/web/jianwei-auth.inc"
 # ---------------------------------------------------------------------------
 cp scripts/docker/init-db.sh "$BUILD_ROOT/db-init/init-db.sh"
 chmod 0755 "$BUILD_ROOT/db-init/init-db.sh"
-cp packages/database/migrations/000*.sql "$BUILD_ROOT/db-init/migrations/"
+# Copy every ordered numeric migration (0001..NNNN); the old `000*.sql` glob
+# silently skipped 0010 and later files, breaking the db-init image contents.
+cp packages/database/migrations/[0-9][0-9][0-9][0-9]_*.sql "$BUILD_ROOT/db-init/migrations/"
 
 # ---------------------------------------------------------------------------
 # 4. Docker images (base images pinned by tag + digest in Dockerfiles)
