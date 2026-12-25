@@ -52,6 +52,7 @@ import {
 import {
   isUuid,
   parseInboxItemBody,
+  parseInboxItemReviewBody,
   parseMemoryCreateBody,
   parseMemoryUpdateBody,
   parsePersonBody,
@@ -697,6 +698,29 @@ export class CoreController {
     }
     return this.withErrors(requestId, async () =>
       apiSuccess(await this.core.createInboxItem(ctx, parsed.value, idempotencyKey), requestId),
+    );
+  }
+
+  @Post('inbox-items/:id/review')
+  @HttpCode(200)
+  async reviewInboxItem(
+    @Req() request: RequestLike,
+    @Param('id') itemId: string,
+    @Body() body: unknown,
+  ): Promise<
+    ApiSuccess<{ id: string; status: string; reviewedAt: string | null; entryId?: string }>
+  > {
+    const requestId = createRequestId();
+    const ctx = getCoreContext(request);
+    if (!isUuid(itemId)) {
+      throw new ApiException(400, 'INVALID_REQUEST', 'id 必须是 UUID。', requestId);
+    }
+    const parsed = parseInboxItemReviewBody(body);
+    if (!parsed.ok) {
+      throw new ApiException(400, 'INVALID_REQUEST', parsed.error, requestId);
+    }
+    return this.withErrors(requestId, async () =>
+      apiSuccess(await this.core.reviewInboxItem(ctx, itemId, parsed.value), requestId),
     );
   }
 }

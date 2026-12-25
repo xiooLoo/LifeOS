@@ -2,13 +2,17 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import AppShell from '../components/AppShell.vue';
 import LoginView from '../views/LoginView.vue';
-import HomeView from '../views/HomeView.vue';
-import InboxView from '../views/InboxView.vue';
-import TimelineView from '../views/TimelineView.vue';
 import SearchView from '../views/SearchView.vue';
-import DocumentsView from '../views/DocumentsView.vue';
-import ProfileView from '../views/ProfileView.vue';
-import JianweiView from '../views/JianweiView.vue';
+import HomeView from '../views/workbench/HomeView.vue';
+import InboxView from '../views/workbench/InboxView.vue';
+import TimelineView from '../views/past/TimelineView.vue';
+import DocumentsView from '../views/past/DocumentsView.vue';
+import JianweiView from '../views/present/JianweiView.vue';
+import JqQuantView from '../views/present/JqQuantView.vue';
+import ProfileView from '../views/system/ProfileView.vue';
+import SettingsView from '../views/system/SettingsView.vue';
+import BlueprintView from '../views/blueprint/BlueprintView.vue';
+import PlannedModuleView from '../views/blueprint/PlannedModuleView.vue';
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -28,8 +32,12 @@ export const router = createRouter({
         { path: 'timeline', name: 'timeline', component: TimelineView },
         { path: 'search', name: 'search', component: SearchView },
         { path: 'documents', name: 'documents', component: DocumentsView },
-        { path: 'profile', name: 'profile', component: ProfileView },
         { path: 'jianwei', name: 'jianwei', component: JianweiView },
+        { path: 'jq-quant', name: 'jq-quant', component: JqQuantView },
+        { path: 'profile', name: 'profile', component: ProfileView },
+        { path: 'settings', name: 'settings', component: SettingsView },
+        { path: 'blueprint', name: 'blueprint', component: BlueprintView },
+        { path: 'planned/:moduleId', name: 'planned', component: PlannedModuleView },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },

@@ -1,5 +1,6 @@
 import type {
   InboxItemDraft,
+  InboxItemReviewDraft,
   MemoryDraft,
   MemoryUpdateDraft,
   PersonDraft,
@@ -374,4 +375,46 @@ export function parseInboxItemBody(body: unknown): ValidationResult<InboxItemDra
       ...(sourceId === undefined ? {} : { sourceId }),
     },
   };
+}
+
+export function parseInboxItemReviewBody(body: unknown): ValidationResult<InboxItemReviewDraft> {
+  if (!isRecord(body)) {
+    return { ok: false, error: '请求体必须是对象。' };
+  }
+  const decision = readEnum(body['decision'], ['ACCEPT', 'REJECT'] as const);
+  if (decision === null || decision === undefined) {
+    return { ok: false, error: 'decision 必须是 ACCEPT 或 REJECT。' };
+  }
+  const draft: InboxItemReviewDraft = { decision };
+  if (decision === 'ACCEPT') {
+    if (body['title'] !== undefined) {
+      const title = readText(body['title'], 1, 200);
+      if (!title.ok) {
+        return { ok: false, error: 'title 必须是 1 到 200 个字符。' };
+      }
+      draft.title = title.value;
+    }
+    if (body['body'] !== undefined) {
+      const content = readText(body['body'], 1, 20000);
+      if (!content.ok) {
+        return { ok: false, error: 'body 必须是 1 到 20000 个字符。' };
+      }
+      draft.body = content.value;
+    }
+    if (body['date'] !== undefined) {
+      const date = readText(body['date'], 1, 200);
+      if (!date.ok) {
+        return { ok: false, error: 'date 不能超过 200 个字符。' };
+      }
+      draft.date = date.value;
+    }
+    const sensitivity = readSensitivity(body['sensitivity']);
+    if (sensitivity === null) {
+      return { ok: false, error: 'sensitivity 必须是 1、2 或 3。' };
+    }
+    if (sensitivity !== undefined) {
+      draft.sensitivity = sensitivity;
+    }
+  }
+  return { ok: true, value: draft };
 }

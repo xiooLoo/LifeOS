@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { DashboardSummary, EntrySummary } from '../../../../packages/contracts/src/index.ts';
-import { almanacFor, chineseDate } from '../almanac';
-import { ApiError, fetchDashboard } from '../api';
-import { createRequestGate } from '../behavior';
-import { formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
-import { useAuthStore } from '../stores/auth';
-import { useUiStore } from '../stores/ui';
+import type {
+  DashboardSummary,
+  EntrySummary,
+} from '../../../../../packages/contracts/src/index.ts';
+import { almanacFor, chineseDate } from '../../almanac';
+import { ApiError, fetchDashboard } from '../../api';
+import { createRequestGate } from '../../behavior';
+import { formatDateTime, formatEntryTime, sensitivityLabel } from '../../format';
+import { useAuthStore } from '../../stores/auth';
+import { useUiStore } from '../../stores/ui';
 
 const auth = useAuthStore();
 const ui = useUiStore();
@@ -125,6 +128,11 @@ watch(
         <strong>{{ summary?.inboxCount ?? '—' }}</strong>
         <small>尚未归档的随手记录</small>
       </RouterLink>
+      <RouterLink to="/inbox#review" class="stat-card">
+        <span class="stat-label">待审核收件流</span>
+        <strong>{{ summary?.pendingReviewCount ?? '—' }}</strong>
+        <small>外部导入的待确认条目</small>
+      </RouterLink>
       <RouterLink to="/timeline" class="stat-card">
         <span class="stat-label">生命时间轴</span>
         <strong>{{ summary?.timelineCount ?? '—' }}</strong>
@@ -134,6 +142,13 @@ watch(
         <span class="stat-label">资料库</span>
         <strong>{{ summary?.documentCount ?? '—' }}</strong>
         <small>带 SHA-256 校验的本地文件</small>
+      </RouterLink>
+      <RouterLink to="/profile" class="stat-card">
+        <span class="stat-label">最近导出归档</span>
+        <strong class="stat-name">
+          {{ summary?.lastExportAt ? formatDateTime(summary.lastExportAt) : '尚未导出' }}
+        </strong>
+        <small>完整离线备份将于 A8 接入</small>
       </RouterLink>
       <div class="stat-card accent">
         <span class="stat-label">所处空间</span>

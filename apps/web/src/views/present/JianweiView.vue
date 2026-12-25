@@ -8,8 +8,8 @@ import {
   isValidJianweiUrlInput,
   normalizeJianweiUrl,
   sharedContentPaths,
-} from '../jianwei';
-import { useUiStore } from '../stores/ui';
+} from '../../jianwei';
+import { useUiStore } from '../../stores/ui';
 
 type ProbeState = 'idle' | 'checking' | 'ok' | 'fail';
 

@@ -794,7 +794,11 @@ export type InboxItemRecord = {
   reviewedAt: Date | null;
 };
 
-export async function listInboxItems(client: PoolClient, limit = 100): Promise<InboxItemRecord[]> {
+export async function listInboxItems(
+  client: PoolClient,
+  limit = 100,
+  workspaceId?: string,
+): Promise<InboxItemRecord[]> {
   const result = await client.query<{
     id: string;
     input_type: string;
@@ -809,9 +813,10 @@ export async function listInboxItems(client: PoolClient, limit = 100): Promise<I
     `select id::text, input_type, source_id, blob_id::text, text_content, status,
             idempotency_key, received_at, reviewed_at
        from vault.inbox_item
+      where ($2::uuid is null or workspace_id = $2::uuid)
       order by received_at desc, id desc
       limit $1`,
-    [limit],
+    [limit, workspaceId ?? null],
   );
   return result.rows.map((r) => ({
     id: r.id,
@@ -824,4 +829,116 @@ export async function listInboxItems(client: PoolClient, limit = 100): Promise<I
     receivedAt: r.received_at,
     reviewedAt: r.reviewed_at,
   }));
+}
+
+export async function countPendingInboxItems(
+  client: PoolClient,
+  workspaceId: string,
+): Promise<number> {
+  const result = await client.query<{ count: string }>(
+    `select count(*)::text as count
+       from vault.inbox_item
+      where workspace_id = $1::uuid
+        and status in ('RECEIVED', 'PROCESSING', 'NEEDS_REVIEW')`,
+    [workspaceId],
+  );
+  return Number(result.rows[0]?.count ?? '0');
+}
+
+export async function findLastExportAt(
+  client: PoolClient,
+  workspaceId: string,
+): Promise<string | null> {
+  const result = await client.query<{ created_at: Date }>(
+    `select created_at
+       from core.audit_log
+      where workspace_id = $1::uuid
+        and action = 'EXPORT_CREATE'
+      order by created_at desc
+      limit 1`,
+    [workspaceId],
+  );
+  return result.rows[0]?.created_at.toISOString() ?? null;
+}
+
+export async function findInboxItemById(
+  client: PoolClient,
+  workspaceId: string,
+  itemId: string,
+): Promise<InboxItemRecord | null> {
+  const result = await client.query<{
+    id: string;
+    input_type: string;
+    source_id: string | null;
+    blob_id: string | null;
+    text_content: string | null;
+    status: string;
+    idempotency_key: string | null;
+    received_at: Date;
+    reviewed_at: Date | null;
+  }>(
+    `select id::text, input_type, source_id, blob_id::text, text_content, status,
+            idempotency_key, received_at, reviewed_at
+       from vault.inbox_item
+      where workspace_id = $1::uuid and id = $2::uuid`,
+    [workspaceId, itemId],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    id: row.id,
+    inputType: row.input_type,
+    sourceId: row.source_id,
+    blobId: row.blob_id,
+    textContent: row.text_content,
+    status: row.status,
+    idempotencyKey: row.idempotency_key,
+    receivedAt: row.received_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function reviewInboxItem(
+  client: PoolClient,
+  workspaceId: string,
+  itemId: string,
+  nextStatus: 'ACCEPTED' | 'REJECTED',
+): Promise<InboxItemRecord | null> {
+  const result = await client.query<{
+    id: string;
+    input_type: string;
+    source_id: string | null;
+    blob_id: string | null;
+    text_content: string | null;
+    status: string;
+    idempotency_key: string | null;
+    received_at: Date;
+    reviewed_at: Date | null;
+  }>(
+    `update vault.inbox_item
+        set status = $3, reviewed_at = now()
+      where workspace_id = $1::uuid
+        and id = $2::uuid
+        and status in ('RECEIVED', 'PROCESSING', 'NEEDS_REVIEW')
+      returning id::text, input_type, source_id, blob_id::text, text_content, status,
+                idempotency_key, received_at, reviewed_at`,
+    [workspaceId, itemId, nextStatus],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    id: row.id,
+    inputType: row.input_type,
+    sourceId: row.source_id,
+    blobId: row.blob_id,
+    textContent: row.text_content,
+    status: row.status,
+    idempotencyKey: row.idempotency_key,
+    receivedAt: row.received_at,
+    reviewedAt: row.reviewed_at,
+  };
 }

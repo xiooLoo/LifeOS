@@ -62,6 +62,9 @@ import {
   createPlace as repoCreatePlace,
   createRelation as repoCreateRelation,
   createTag as repoCreateTag,
+  countPendingInboxItems,
+  findInboxItemById,
+  findLastExportAt,
   listInboxItems,
   listMemories,
   listPersons,
@@ -69,6 +72,7 @@ import {
   listRelations,
   listTags,
   listVaultDocuments,
+  reviewInboxItem as repoReviewInboxItem,
   updateMemoryEntry as repoUpdateMemoryEntry,
   type InboxItemRecord,
   type MemoryRecord,
@@ -234,6 +238,14 @@ export type InboxItemDraft = {
   inputType: 'TEXT' | 'LINK';
   sourceId?: string;
   textContent: string;
+};
+
+export type InboxItemReviewDraft = {
+  decision: 'ACCEPT' | 'REJECT';
+  title?: string;
+  body?: string;
+  date?: string;
+  sensitivity?: 1 | 2 | 3;
 };
 
 type Authz = {
@@ -859,6 +871,8 @@ export class CoreService {
       const documentCount = await this.countDocumentsAuthorized(client, authz, {
         workspaceId: ctx.workspaceId,
       });
+      const pendingReviewCount = await countPendingInboxItems(client, ctx.workspaceId);
+      const lastExportAt = await findLastExportAt(client, ctx.workspaceId);
       const recent = await collectAuthorizedPage<EntryRecord, UpdatedCursor>({
         limit: 5,
         initialCursor: undefined,
@@ -876,6 +890,8 @@ export class CoreService {
         inboxCount,
         timelineCount,
         documentCount,
+        pendingReviewCount,
+        lastExportAt,
         recent: recent.items.map(toEntrySummary),
       };
     });
@@ -1584,7 +1600,7 @@ export class CoreService {
   async listInboxItems(ctx: CoreContext, limit: number): Promise<InboxItemRecord[]> {
     return this.withAuthz(ctx, async (client, authz) => {
       await this.requireWorkspaceAction(ctx, authz, 'READ');
-      return listInboxItems(client, limit);
+      return listInboxItems(client, limit, ctx.workspaceId);
     });
   }
 
@@ -1612,6 +1628,68 @@ export class CoreService {
         });
       }
       return result;
+    });
+  }
+
+  async reviewInboxItem(
+    ctx: CoreContext,
+    itemId: string,
+    draft: InboxItemReviewDraft,
+  ): Promise<{ id: string; status: string; reviewedAt: string | null; entryId?: string }> {
+    return this.withAuthz(ctx, async (client, authz) => {
+      await this.requireWorkspaceAction(ctx, authz, 'UPDATE');
+      const item = await findInboxItemById(client, ctx.workspaceId, itemId);
+      if (item === null) {
+        throw new CoreNotFoundError('未找到该收件条目。');
+      }
+      if (!['RECEIVED', 'PROCESSING', 'NEEDS_REVIEW'].includes(item.status)) {
+        throw new CoreConflictError('该收件条目已审核，不可重复处理。');
+      }
+
+      let entryId: string | undefined;
+      if (draft.decision === 'ACCEPT') {
+        const firstLine = (item.textContent ?? '').split('\n')[0]?.trim() ?? '';
+        const title = (draft.title?.trim() ?? firstLine.slice(0, 200)) || '未命名记录';
+        const body = draft.body ?? item.textContent ?? '';
+        const created = await repoCreateEntry(client, {
+          workspaceId: ctx.workspaceId,
+          title,
+          body,
+          time: toTimeColumns(
+            draft.date === undefined
+              ? { precision: 'UNKNOWN' }
+              : { precision: 'UNKNOWN', rawText: draft.date },
+          ),
+          sensitivity: draft.sensitivity ?? 2,
+        });
+        entryId = created.entry.id;
+        await appendAudit(client, {
+          workspaceId: ctx.workspaceId,
+          action: 'ENTRY_CREATE',
+          resourceType: 'ENTRY',
+          resourceId: entryId,
+          metadata: { status: 'INBOX', source: 'INBOX_ITEM', inboxItemId: itemId },
+        });
+      }
+
+      const nextStatus = draft.decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
+      const reviewed = await repoReviewInboxItem(client, ctx.workspaceId, itemId, nextStatus);
+      if (reviewed === null) {
+        throw new CoreConflictError('该收件条目已审核，不可重复处理。');
+      }
+      await appendAudit(client, {
+        workspaceId: ctx.workspaceId,
+        action: 'INBOX_ITEM_REVIEW',
+        resourceType: 'INBOX_ITEM',
+        resourceId: itemId,
+        metadata: { decision: draft.decision, ...(entryId === undefined ? {} : { entryId }) },
+      });
+      return {
+        id: reviewed.id,
+        status: reviewed.status,
+        reviewedAt: reviewed.reviewedAt?.toISOString() ?? null,
+        ...(entryId === undefined ? {} : { entryId }),
+      };
     });
   }
 }

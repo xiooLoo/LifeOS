@@ -6,6 +6,8 @@ import type {
   DocumentSummary,
   EntrySummary,
   ExportBundle,
+  InboxItemRecord,
+  InboxItemReviewResult,
   LifeEventTime,
   PagedResult,
   SearchResult,
@@ -304,4 +306,25 @@ export async function exportWorkspace(options: {
   return request<ExportBundle>('POST', '/export', {
     body: { includeOriginals: options.includeOriginals, confirmed: true },
   });
+}
+
+export async function fetchInboxItems(limit = 100): Promise<InboxItemRecord[]> {
+  return request<InboxItemRecord[]>('GET', `/inbox-items?limit=${limit}`);
+}
+
+export async function reviewInboxItem(
+  itemId: string,
+  payload: {
+    decision: 'ACCEPT' | 'REJECT';
+    title?: string;
+    body?: string;
+    date?: string;
+    sensitivity?: 1 | 2 | 3;
+  },
+): Promise<InboxItemReviewResult> {
+  return request<InboxItemReviewResult>(
+    'POST',
+    `/inbox-items/${encodeURIComponent(itemId)}/review`,
+    { body: payload },
+  );
 }

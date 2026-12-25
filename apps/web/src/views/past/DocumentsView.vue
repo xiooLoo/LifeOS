@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import type { DocumentSummary } from '../../../../packages/contracts/src/index.ts';
-import { ApiError, downloadDocument, fetchDocuments, uploadDocument } from '../api';
-import { createRequestGate } from '../behavior';
-import { formatBytes, formatDateTime, sensitivityLabel, triggerDownload } from '../format';
-import { useAuthStore } from '../stores/auth';
-import { useUiStore } from '../stores/ui';
+import type { DocumentSummary } from '../../../../../packages/contracts/src/index.ts';
+import { ApiError, downloadDocument, fetchDocuments, uploadDocument } from '../../api';
+import { createRequestGate } from '../../behavior';
+import { formatBytes, formatDateTime, sensitivityLabel, triggerDownload } from '../../format';
+import { useAuthStore } from '../../stores/auth';
+import { useUiStore } from '../../stores/ui';
 
 const PAGE_SIZE = 10;
 const MAX_UPLOAD = 5 * 1024 * 1024;

@@ -6,7 +6,7 @@
 #    password supplied via LIFEOS_APP_DB_PASSWORD.
 # 2. Ensures the least-privilege `lifeos_worker` NOLOGIN role exists and is
 #    granted to `lifeos_app` (Worker reuses the app connection; no extra secret).
-# 3. Applies the reviewed SQL migrations (0001-0011) when their schema objects
+# 3. Applies the reviewed SQL migrations (0001-0012) when their schema objects
 #    are missing. Each migration is a no-op on an already initialized volume.
 set -euo pipefail
 
@@ -83,5 +83,7 @@ apply_migration "select exists (select 1 from pg_policies where schemaname = 'va
   0010_rls.sql "core extensions RLS (0010)"
 apply_migration "select exists (select 1 from pg_constraint where conname = 'audit_log_action_allowed' and pg_get_constraintdef(oid) like '%PERSON_CREATE%')" \
   0011_audit_domain_actions.sql "audit domain actions (0011)"
+apply_migration "select exists (select 1 from pg_constraint where conname = 'audit_log_action_allowed' and pg_get_constraintdef(oid) like '%INBOX_ITEM_REVIEW%')" \
+  0012_inbox_review_audit.sql "inbox review audit action (0012)"
 
 echo "[db-init] database initialization complete"

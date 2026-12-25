@@ -1,23 +1,64 @@
+/* 知生 · LifeOS V2.0 设计规范色板
+   主色 松石绿 #478D84 · 浅背景 #F6F7F4 · 深背景 #141B1A · 点缀 暖金 #B89B70
+   保留旧语义变量别名，供既有页面平滑继承。 */
+
 :root {
   color-scheme: light;
-  --paper: #f7f0e0;
-  --paper-deep: #ece0c8;
-  --paper-soft: #fbf6ea;
-  --ink: #211c16;
-  --ink-soft: #3c342a;
-  --ink-muted: #7b6e5c;
-  --ink-line: rgba(86, 64, 36, 0.26);
-  --ink-line-strong: rgba(70, 52, 28, 0.45);
-  --cinnabar: #9e2b25;
-  --cinnabar-dark: #7a1c18;
-  --cinnabar-soft: rgba(158, 43, 37, 0.1);
-  --dai: #3d4f4a;
-  --dai-soft: rgba(61, 79, 74, 0.12);
-  --ochre: #a97f43;
-  --ochre-soft: rgba(169, 127, 67, 0.16);
+  --accent: #478d84;
+  --accent-dark: #34726a;
+  --accent-soft: rgba(71, 141, 132, 0.12);
+  --gold: #b89b70;
+  --gold-soft: rgba(184, 155, 112, 0.16);
+  --canvas: #f6f7f4;
+  --surface: #fbfcfa;
+  --surface-deep: #e9eee9;
+  --deep: #141b1a;
+
+  --paper: var(--canvas);
+  --paper-deep: var(--surface-deep);
+  --paper-soft: var(--surface);
+  --ink: #1b2624;
+  --ink-soft: #334240;
+  --ink-muted: #6c7b78;
+  --ink-line: rgba(71, 141, 132, 0.24);
+  --ink-line-strong: rgba(71, 141, 132, 0.42);
+  --cinnabar: var(--accent);
+  --cinnabar-dark: var(--accent-dark);
+  --cinnabar-soft: var(--accent-soft);
+  --dai: #2f5d57;
+  --dai-soft: rgba(47, 93, 87, 0.12);
+  --ochre: var(--gold);
+  --ochre-soft: var(--gold-soft);
+
   --font-serif:
     'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', Georgia, serif;
   --font-kai: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', 'STSong', serif;
-  --shadow-paper: 0 18px 40px -28px rgba(48, 34, 16, 0.55);
-  --radius: 4px;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    sans-serif;
+  --shadow-paper: 0 18px 40px -30px rgba(20, 27, 26, 0.35);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --accent: #6ab3a9;
+  --accent-dark: #478d84;
+  --accent-soft: rgba(106, 179, 169, 0.14);
+  --gold: #cbb188;
+  --gold-soft: rgba(203, 177, 136, 0.14);
+  --canvas: #141b1a;
+  --surface: #1c2624;
+  --surface-deep: #111716;
+  --ink: #e8ede9;
+  --ink-soft: #c5d0cb;
+  --ink-muted: #90a19b;
+  --ink-line: rgba(133, 193, 184, 0.22);
+  --ink-line-strong: rgba(133, 193, 184, 0.38);
+  --dai: #8fc2b9;
+  --dai-soft: rgba(143, 194, 185, 0.12);
+  --shadow-paper: 0 18px 40px -30px rgba(0, 0, 0, 0.65);
 }

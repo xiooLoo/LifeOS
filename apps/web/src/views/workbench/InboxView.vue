@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import type { EntrySummary, LifeEventTime } from '../../../../packages/contracts/src/index.ts';
-import { ApiError, archiveEntry, deleteEntry, fetchEntries, updateEntry } from '../api';
+import type {
+  EntrySummary,
+  InboxItemRecord,
+  LifeEventTime,
+} from '../../../../../packages/contracts/src/index.ts';
+import {
+  ApiError,
+  archiveEntry,
+  deleteEntry,
+  fetchEntries,
+  fetchInboxItems,
+  reviewInboxItem,
+  updateEntry,
+} from '../../api';
 import {
   buildEntryEditPayload,
   clearEntryTimeStructured,
@@ -10,10 +22,10 @@ import {
   needsSensitivityConfirm,
   updateEntryTimeText,
   type EntryTimeDraft,
-} from '../behavior';
-import { formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
-import { useAuthStore } from '../stores/auth';
-import { useUiStore } from '../stores/ui';
+} from '../../behavior';
+import { formatDateTime, formatEntryTime, sensitivityLabel } from '../../format';
+import { useAuthStore } from '../../stores/auth';
+import { useUiStore } from '../../stores/ui';
 
 const PAGE_SIZE = 10;
 
@@ -39,6 +51,118 @@ const editTimeDraft = ref<EntryTimeDraft | null>(null);
 const editSensitivity = ref<1 | 2 | 3>(2);
 const editError = ref('');
 const saving = ref(false);
+
+const inboxItems = ref<InboxItemRecord[]>([]);
+const reviewError = ref('');
+const reviewBusyId = ref('');
+const reviewing = ref<InboxItemRecord | null>(null);
+const reviewTitle = ref('');
+const reviewBody = ref('');
+const reviewDate = ref('');
+const reviewSensitivity = ref<1 | 2 | 3>(2);
+const reviewSaving = ref(false);
+
+function isPendingReview(status: string): boolean {
+  return ['RECEIVED', 'PROCESSING', 'NEEDS_REVIEW'].includes(status);
+}
+
+function reviewStatusLabel(status: string): string {
+  switch (status) {
+    case 'RECEIVED':
+      return '待审核';
+    case 'PROCESSING':
+      return '处理中';
+    case 'NEEDS_REVIEW':
+      return '需确认';
+    case 'ACCEPTED':
+      return '已接受';
+    case 'REJECTED':
+      return '已拒绝';
+    case 'FAILED':
+      return '失败';
+    default:
+      return status;
+  }
+}
+
+async function loadInboxItems(): Promise<void> {
+  const ticket = gate.begin(auth.activeWorkspaceId);
+  try {
+    const items = await fetchInboxItems(100);
+    if (!gate.isCurrent(ticket, auth.activeWorkspaceId)) {
+      return;
+    }
+    inboxItems.value = items;
+    reviewError.value = '';
+  } catch (caught) {
+    if (!gate.isCurrent(ticket, auth.activeWorkspaceId)) {
+      return;
+    }
+    reviewError.value = caught instanceof ApiError ? caught.message : '加载收件流失败。';
+  }
+}
+
+function openReview(item: InboxItemRecord): void {
+  reviewing.value = item;
+  reviewTitle.value = (item.textContent ?? '').split('\n')[0]?.trim().slice(0, 200) ?? '';
+  reviewBody.value = item.textContent ?? '';
+  reviewDate.value = '';
+  reviewSensitivity.value = 2;
+  reviewError.value = '';
+}
+
+function closeReview(): void {
+  reviewing.value = null;
+}
+
+async function confirmAccept(): Promise<void> {
+  const item = reviewing.value;
+  if (item === null) {
+    return;
+  }
+  if (reviewTitle.value.trim() === '') {
+    reviewError.value = '标题不能为空。';
+    return;
+  }
+  reviewSaving.value = true;
+  reviewError.value = '';
+  try {
+    await reviewInboxItem(item.id, {
+      decision: 'ACCEPT',
+      title: reviewTitle.value,
+      body: reviewBody.value,
+      ...(reviewDate.value === '' ? {} : { date: reviewDate.value }),
+      sensitivity: reviewSensitivity.value,
+    });
+    reviewing.value = null;
+    ui.notify('已接受并转入收件箱，可继续编辑或归档。');
+    ui.bumpData();
+    await Promise.all([load(true), loadInboxItems()]);
+  } catch (caught) {
+    reviewError.value = caught instanceof ApiError ? caught.message : '审核失败。';
+  } finally {
+    reviewSaving.value = false;
+  }
+}
+
+async function rejectItem(item: InboxItemRecord): Promise<void> {
+  const confirmed = window.confirm('拒绝这条待审核收件？原始条目将标记为 REJECTED，不会生成记录。');
+  if (!confirmed) {
+    return;
+  }
+  reviewBusyId.value = item.id;
+  reviewError.value = '';
+  try {
+    await reviewInboxItem(item.id, { decision: 'REJECT' });
+    ui.notify('已拒绝该条收件。');
+    ui.bumpData();
+    await loadInboxItems();
+  } catch (caught) {
+    reviewError.value = caught instanceof ApiError ? caught.message : '审核失败。';
+  } finally {
+    reviewBusyId.value = '';
+  }
+}
 
 async function load(reset: boolean): Promise<void> {
   const workspaceId = auth.activeWorkspaceId;
@@ -69,6 +193,9 @@ async function load(reset: boolean): Promise<void> {
     entries.value = reset ? page.items : [...entries.value, ...page.items];
     nextCursor.value = page.nextCursor;
     total.value = page.total;
+    if (reset) {
+      void loadInboxItems();
+    }
   } catch (caught) {
     if (!gate.isCurrent(ticket, auth.activeWorkspaceId)) {
       return;
@@ -228,6 +355,8 @@ watch(
       editing.value = null;
       error.value = '';
       busyId.value = '';
+      inboxItems.value = [];
+      reviewing.value = null;
     }
     void load(true);
   },
@@ -248,6 +377,55 @@ watch(
     </header>
 
     <p v-if="error" class="alert error" role="alert">{{ error }}</p>
+
+    <section id="review" class="panel review-panel">
+      <header class="panel-head">
+        <div>
+          <p class="eyebrow">待审核 · 原始收件流</p>
+          <h2>收件流审核</h2>
+        </div>
+        <span class="section-count">
+          {{ inboxItems.filter((item) => isPendingReview(item.status)).length }} 待审
+        </span>
+      </header>
+      <p v-if="reviewError" class="alert error" role="alert">{{ reviewError }}</p>
+      <p v-if="inboxItems.length === 0" class="muted">
+        暂无原始收件流条目。经 API 或连接器导入的资料会先在此等待确认，接受后进入下方收件箱。
+      </p>
+      <ul v-else class="review-list">
+        <li v-for="item in inboxItems" :key="item.id" class="review-item">
+          <div class="review-item-head">
+            <span class="chip soft">{{ item.inputType }}</span>
+            <span v-if="item.sourceId" class="chip">来源：{{ item.sourceId }}</span>
+            <span
+              class="status-badge"
+              :class="{
+                'status-ready': item.status === 'ACCEPTED',
+                'status-partial': isPendingReview(item.status),
+                'status-planned': item.status === 'REJECTED' || item.status === 'FAILED',
+              }"
+            >
+              {{ reviewStatusLabel(item.status) }}
+            </span>
+            <span class="muted">{{ formatDateTime(item.receivedAt) }}</span>
+          </div>
+          <p v-if="item.textContent" class="review-item-body">{{ item.textContent }}</p>
+          <div v-if="isPendingReview(item.status)" class="review-item-actions">
+            <button class="btn primary small" type="button" @click="openReview(item)">
+              接受并入库
+            </button>
+            <button
+              class="btn danger small"
+              type="button"
+              :disabled="reviewBusyId === item.id"
+              @click="rejectItem(item)"
+            >
+              拒绝
+            </button>
+          </div>
+        </li>
+      </ul>
+    </section>
 
     <p class="list-summary">
       收件箱共 <strong>{{ total }}</strong> 条 · 已展开 {{ entries.length }} 条
@@ -362,6 +540,53 @@ watch(
             <button class="btn ghost" type="button" @click="closeEdit()">取消</button>
             <button class="btn primary" type="submit" :disabled="saving">
               {{ saving ? '保存中…' : '保存修改' }}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+
+    <div v-if="reviewing" class="dialog-backdrop" @click.self="closeReview()">
+      <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="review-title">
+        <header class="dialog-head">
+          <div>
+            <p class="eyebrow">审核 · 接受原始收件</p>
+            <h2 id="review-title">确认接受并转入收件箱</h2>
+          </div>
+          <button class="icon-btn" type="button" aria-label="关闭" @click="closeReview()">×</button>
+        </header>
+        <form class="form" @submit.prevent="confirmAccept">
+          <label class="field">
+            <span>标题</span>
+            <input v-model="reviewTitle" maxlength="200" required />
+          </label>
+          <label class="field">
+            <span>正文</span>
+            <textarea v-model="reviewBody" rows="6" maxlength="20000"></textarea>
+          </label>
+          <div class="form-row">
+            <label class="field">
+              <span>时间原文（可选）</span>
+              <input
+                v-model="reviewDate"
+                maxlength="200"
+                placeholder="未知则留空，显示时间待确认"
+              />
+            </label>
+            <label class="field">
+              <span>敏感等级</span>
+              <select v-model.number="reviewSensitivity">
+                <option :value="1">S1 内部</option>
+                <option :value="2">S2 私人</option>
+                <option :value="3">S3 高度敏感</option>
+              </select>
+            </label>
+          </div>
+          <p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p>
+          <footer class="dialog-foot">
+            <button class="btn ghost" type="button" @click="closeReview()">取消</button>
+            <button class="btn primary" type="submit" :disabled="reviewSaving">
+              {{ reviewSaving ? '提交中…' : '确认接受' }}
             </button>
           </footer>
         </form>

@@ -100,3 +100,12 @@
 **验证边界：** 本机当前网段 `10.160.10.9` 无法直连 NAS `192.168.3.29:18080`（curl 超时），故未从本机对该地址执行 HTTP 冒烟；NAS 侧通过容器健康检查、init 日志和任务终态验证。待 Owner 在同网段访问 `http://192.168.3.29:18080` 做页面与登录复验。
 
 **遗留：** NAS `LifeOSDeploy/import/` 下三个镜像 tar（约 259MB）为本次导入临时文件，NFS 侧 `rm` 返回 `Operation not permitted`（沙箱写入限制），未删除；不影响服务运行，可由 Owner 手工清理。
+
+## 10. NAS A1/A2 增量部署与冒烟（2026-12-25，已生效）
+
+- 依据 `WB-R5_FEATURE_PLAN_BY_MENU.md` §7 完成 A1（首页契约与卡片）+ A2（收件箱审核流），新增迁移 `0012_inbox_review_audit.sql`。
+- 更新前备份：`$HOME/.cache/lifeos/backups/LifeOSDeploy-pre-A1A2-20261225.tar.gz`（不含 `env` 与 `import`）。
+- 镜像：`linux/amd64` 重构建 `lifeos-api:nas`（`sha256:ac42fbd0…`）、`lifeos-db-init:nas`（`sha256:4f1ed7f1…`）；官方 CLI 云代理导入大文件多次 `unexpected EOF`，改由极空间 Docker GUI「导入 → 从极空间导入」成功导入；`web` 静态资源通过宿主绑定挂载同步至 `index-CqKIdHvA.js` / `index-C3GzC1-1.css`。
+- 重建：`docker compose rebuild` 任务 `1798195363887935739` 终态 `completed`；`db-init` 退出码 0，日志显示 `0001–0011 already applied`、按序应用 `0012_inbox_review_audit.sql`、`database initialization complete`；`api-init` 退出码 0；`db/api/web` 均 healthy；API 日志含 `Mapped {/api/v1/inbox-items/:id/review, POST}`。
+- 冒烟通道更新：本机虽仍无法直连 `192.168.3.29:18080`，但极空间客户端内嵌 LifeOS 窗口的本地代理 `http://127.0.0.1:10009` 可达。经该代理只读冒烟：`/dashboard` 返回 `pendingReviewCount=0`、`lastExportAt=null` 与既有计数（inbox=2、timeline=4、document=1），`/inbox-items` 为空，非法 UUID 审核请求 400，Web 首页指向新资源 hash；写路径在隔离库集成测试中验证，未在 NAS 写入测试数据。
+- 遗留：`LifeOSDeploy/import/` 下临时镜像 tar（含旧 `lifeos-web-nas.tar` 与本次 `lifeos-api-nas.tar(.gz)`、`lifeos-db-init-nas.tar`，约 339MB）因 NFS `rm` 返回 `Operation not permitted` 未清理，不影响运行。

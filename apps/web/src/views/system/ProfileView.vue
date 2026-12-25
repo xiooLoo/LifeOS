@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import type { AuditEvent } from '../../../../packages/contracts/src/index.ts';
-import { ApiError, exportWorkspace, fetchAudit } from '../api';
+import type { AuditEvent } from '../../../../../packages/contracts/src/index.ts';
+import { ApiError, exportWorkspace, fetchAudit } from '../../api';
 import {
   createExportGate,
   createRequestGate,
   exportOutcomeApplies,
   exportSessionKey,
-} from '../behavior';
-import { actionLabel, formatDateTime, triggerDownload } from '../format';
-import { useAuthStore } from '../stores/auth';
-import { useUiStore } from '../stores/ui';
+} from '../../behavior';
+import { actionLabel, formatDateTime, triggerDownload } from '../../format';
+import { useAuthStore } from '../../stores/auth';
+import { useUiStore } from '../../stores/ui';
 
 const auth = useAuthStore();
 const ui = useUiStore();

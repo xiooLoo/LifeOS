@@ -169,3 +169,16 @@
 - NAS 运行库 `lifeos-nas-pgdata` 增量应用 `0007–0011`（含两份 RLS 与 `0011` 审计白名单）并完成 `lifeos_worker` 角色 provision；`db-init` 与 `api-init` 均退出码 0，演示数据未重置。
 - `lifeos-db`、`lifeos-api`（含 W3 领域路由）、`lifeos-web` 三个容器均 healthy；`docker-compose.yml` 未改动，`env/*.env` 未读取。详见 `WB-R2B_W3_DOCKER_VERIFICATION.md` §9。
 - 未从本机直连 `192.168.3.29:18080` 做 HTTP 冒烟（当前网络不可达）；NAS `LifeOSDeploy/import/` 下三个临时镜像 tar 因 NFS 删除权限受限未清理；Git commit/push 仍待 Owner 审阅。
+
+## 11. V2.0 菜单信息架构与 A1/A2 落地（2026-12-25）
+
+- 按 Owner 确认的 V2.0 五大分组 25 项菜单完成前端目录与菜单骨架（`apps/web/src/menu.ts` 单一事实来源、分组视图目录、蓝图总览页、规划模块说明页、系统设置页、三栏布局与 V2.0 色板/深浅主题）。
+- 具体功能规划见 `docs/engineering/WB-R5_FEATURE_PLAN_BY_MENU.md`（A–F 六批次）；A1（首页卡片）+ A2（收件箱审核流）已实现并部署 NAS，新增迁移 `0012_inbox_review_audit.sql` 与 `POST /api/v1/inbox-items/:id/review`，本地 typecheck/lint/单元 102/集成 89 全部通过，NAS 经客户端本地代理 `127.0.0.1:10009` 只读冒烟通过。
+- 下一步：A3（人生档案与事件闭环）。Git commit/push 仍待 Owner 审阅。
+
+## 12. 已接入项目入口：见微创作 / 量研 Pro（2026-12-25）
+
+- 左侧主导航常驻「已接入项目」分组（不受「仅显示已实现」开关影响）：`见微创作`（/jianwei）与 `量研 Pro`（/jq-quant，对应 NAS Compose 项目 `jq-quant:2.0.0`）。
+- 量研接入方式与见微一致：NAS `LifeOSDeploy/docker-compose.yml` 将 `lifeos-web` 加入外部网络 `jq-quant_default`（DNS 名 `quant:8918`）；`nginx.conf` 增加同源 `/jq-quant/` 反代、子路径改写（`/style.css`、`/app.js`、`/api/`）与 iframe 头策略覆盖。仓库 `infrastructure/compose/nginx.conf` 同步保留该配置（仓库版用 `jianwei-auth.inc` 占位，NAS 版保留内联见微凭据）。
+- 新增 `apps/web/src/views/present/JqQuantView.vue` 与 `/jq-quant` 路由，页面提供连接检测、地址配置与内嵌打开；jq-quant 的 `QUANT_TOKEN` 由量研页面自行输入并仅存 sessionStorage，LifeOS 不读取、不中转、不记录令牌。
+- 验证：typecheck/lint 通过；`compose rebuild` 任务 `1798196742417631092` completed；经客户端代理 `127.0.0.1:10009` 冒烟：`/jq-quant` 301、`/jq-quant/` 200 且资源改写为 `/jq-quant/*`、`/jq-quant/api/health` 返回 ok、iframe 响应无 `X-Frame-Options: DENY`，`/jianwei/` 与 `/api/v1/health/live` 回归 200；`lifeos-web/api/db` 与 `jq-quant` 均 healthy。

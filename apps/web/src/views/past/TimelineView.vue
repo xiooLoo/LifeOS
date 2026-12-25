@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { EntrySummary } from '../../../../packages/contracts/src/index.ts';
-import { ApiError, deleteEntry, fetchEntries } from '../api';
-import { createRequestGate } from '../behavior';
-import { entryTimelineYear, formatDateTime, formatEntryTime, sensitivityLabel } from '../format';
-import { useAuthStore } from '../stores/auth';
-import { useUiStore } from '../stores/ui';
+import type { EntrySummary } from '../../../../../packages/contracts/src/index.ts';
+import { ApiError, deleteEntry, fetchEntries } from '../../api';
+import { createRequestGate } from '../../behavior';
+import { entryTimelineYear, formatDateTime, formatEntryTime, sensitivityLabel } from '../../format';
+import { useAuthStore } from '../../stores/auth';
+import { useUiStore } from '../../stores/ui';
 
 const PAGE_SIZE = 10;
 

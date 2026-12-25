@@ -112,7 +112,27 @@ export type DashboardSummary = {
   inboxCount: number;
   timelineCount: number;
   documentCount: number;
+  pendingReviewCount: number;
+  lastExportAt: string | null;
   recent: EntrySummary[];
+};
+
+export type InboxItemRecord = {
+  id: string;
+  inputType: string;
+  sourceId: string | null;
+  blobId: string | null;
+  textContent: string | null;
+  status: string;
+  receivedAt: string;
+  reviewedAt: string | null;
+};
+
+export type InboxItemReviewResult = {
+  id: string;
+  status: string;
+  reviewedAt: string | null;
+  entryId?: string;
 };
 
 export type SearchResult = {
